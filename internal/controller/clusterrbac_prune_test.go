@@ -152,7 +152,7 @@ var _ = Describe("Core cluster-scoped RBAC pruning on feature toggle-off (#341)"
 		By("sanity: console-access ClusterRole exists while apiFrontend is explicitly enabled")
 		caCR := &rbacv1.ClusterRole{}
 		Expect(k8sClient.Get(ctx, types.NamespacedName{
-			Name: testNamespace + "-console-access",
+			Name: resources.ConsoleAccessClusterRoleName,
 		}, caCR)).To(Succeed())
 
 		By("disabling apiFrontend")
@@ -169,7 +169,7 @@ var _ = Describe("Core cluster-scoped RBAC pruning on feature toggle-off (#341)"
 		}
 
 		By("verifying the console-access ClusterRole is pruned")
-		err := k8sClient.Get(ctx, types.NamespacedName{Name: testNamespace + "-console-access"}, caCR)
+		err := k8sClient.Get(ctx, types.NamespacedName{Name: resources.ConsoleAccessClusterRoleName}, caCR)
 		Expect(errors.IsNotFound(err)).To(BeTrue(),
 			"console-access ClusterRole should be pruned after apiFrontend.enabled=false, got: %v", err)
 	})

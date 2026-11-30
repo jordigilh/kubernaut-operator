@@ -99,8 +99,10 @@ var _ = Describe("ClusterRoles", func() {
 			ns + "-authwebhook-role",
 			ns + "-alertmanager-view",
 			ns + "-gateway-signal-source",
-			ns + "-console-reader",
-			ns + "-console-inventory-reader",
+			// #692: the three console roles use fixed, prefix-free names --
+			// cluster-scoped constants independent of the CR namespace.
+			ConsoleReaderClusterRoleName,
+			ConsoleInventoryReaderClusterRoleName,
 		}
 
 		for _, name := range expectedNames {
@@ -1194,9 +1196,9 @@ var _ = Describe("Issue #684: roles-only RBAC model", func() {
 		for _, r := range ClusterRoles(kn, testKnV2(kn)) {
 			names[r.Name] = true
 		}
-		Expect(names[ConsoleAccessClusterRoleName(kn)]).To(BeTrue(), "console-access role should be rendered")
-		Expect(names[ConsoleReaderClusterRoleName(kn)]).To(BeTrue(), "console-reader role should be rendered")
-		Expect(names[ConsoleInventoryReaderClusterRoleName(kn)]).To(BeTrue(), "console-inventory-reader role should be rendered")
+		Expect(names[ConsoleAccessClusterRoleName]).To(BeTrue(), "console-access role should be rendered")
+		Expect(names[ConsoleReaderClusterRoleName]).To(BeTrue(), "console-reader role should be rendered")
+		Expect(names[ConsoleInventoryReaderClusterRoleName]).To(BeTrue(), "console-inventory-reader role should be rendered")
 	})
 
 	It("omits the console roles when AF is disabled", func() {
@@ -1207,9 +1209,9 @@ var _ = Describe("Issue #684: roles-only RBAC model", func() {
 		for _, r := range ClusterRoles(kn, testKnV2(kn)) {
 			names[r.Name] = true
 		}
-		Expect(names[ConsoleAccessClusterRoleName(kn)]).To(BeFalse())
-		Expect(names[ConsoleReaderClusterRoleName(kn)]).To(BeFalse())
-		Expect(names[ConsoleInventoryReaderClusterRoleName(kn)]).To(BeFalse())
+		Expect(names[ConsoleAccessClusterRoleName]).To(BeFalse())
+		Expect(names[ConsoleReaderClusterRoleName]).To(BeFalse())
+		Expect(names[ConsoleInventoryReaderClusterRoleName]).To(BeFalse())
 	})
 
 	It("renders no ClusterRoleBinding with a Group-kind subject", func() {
@@ -1250,11 +1252,14 @@ var _ = Describe("ConsoleAccessClusterRole", func() {
 		Expect(rule.Verbs).To(ConsistOf("use"))
 	})
 
-	It("[CA-011] name is namespace-prefixed", func() {
+	It("[CA-011] name is the fixed prefix-free constant kubernaut-console-access (#692)", func() {
 		kn := testKubernautWithAF()
 		cr := ConsoleAccessClusterRole(kn)
 		Expect(cr).NotTo(BeNil())
-		Expect(cr.Name).To(Equal(kn.Namespace + "-console-access"))
+		Expect(cr.Name).To(Equal(ConsoleAccessClusterRoleName))
+		Expect(cr.Name).To(Equal("kubernaut-console-access"))
+		Expect(cr.Name).NotTo(ContainSubstring(kn.Namespace),
+			"#692: the console role names must not leak the CR namespace")
 	})
 
 	It("[CA-012] returns nil when AF is disabled", func() {

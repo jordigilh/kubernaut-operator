@@ -705,25 +705,25 @@ spec:
     rbac:
       sarCacheTTL: "30s"
       # Enforce gate (2) too, not just authentication-only (see above) --
-      # set this once your groups are bound to <namespace>-console-access.
+      # set this once your groups are bound to kubernaut-console-access.
       consoleAccessAuthorizationCheckEnabled: true
 ```
 
 The operator renders three user-facing ClusterRoles whenever AF is enabled
-(all unbound; all named with your CR's namespace prefix):
+(all unbound; all with fixed, namespace-independent names —
+[#692](https://github.com/jordigilh/kubernaut-operator/issues/692)):
 
 | Role | Grants | Notes |
 |---|---|---|
-| `<namespace>-console-access` | `kubernaut.ai/console` `use` | the login gate for check (2) |
-| `<namespace>-console-reader` | `use` on the three console read capabilities | see below |
-| `<namespace>-console-inventory-reader` | `get`/`list` on AF's pinned 11-kind inventory allowlist | see below |
+| `kubernaut-console-access` | `kubernaut.ai/console` `use` | the login gate for check (2) |
+| `kubernaut-console-reader` | `use` on the three console read capabilities | see below |
+| `kubernaut-console-inventory-reader` | `get`/`list` on AF's pinned 11-kind inventory allowlist | see below |
 
-Bind them with your own RBAC objects, never through the Kubernaut CR. For
-a Kubernaut CR in `kubernaut-system`:
+Bind them with your own RBAC objects, never through the Kubernaut CR:
 
 ```bash
 oc create clusterrolebinding kubernaut-console-access \
-  --clusterrole=kubernaut-system-console-access \
+  --clusterrole=kubernaut-console-access \
   --group=platform-engineering
 ```
 
@@ -920,7 +920,7 @@ supported bind path is your own ClusterRoleBinding:
 
 ```bash
 oc create clusterrolebinding kubernaut-console-readers \
-  --clusterrole=kubernaut-system-console-reader \
+  --clusterrole=kubernaut-console-reader \
   --group=console-readers
 ```
 
@@ -939,7 +939,7 @@ nodes, persistent volumes, namespaces, deployments, statefulsets, daemonsets,
 replicasets, jobs, cronjobs — secrets and configmaps are excluded by design),
 so the operator renders those user-side grants as a dedicated
 `console-inventory-reader` ClusterRole
-(`<namespace>-console-inventory-reader`), granting only `get` and `list` on
+(`kubernaut-console-inventory-reader`), granting only `get` and `list` on
 exactly those kinds. Like `console-reader` it is **not bound by default**: the
 operator renders roles, and your platform/SRE team owns every binding.
 
@@ -956,12 +956,12 @@ Three scoping notes:
   cluster-level binding. Use namespace scoping deliberately: with it, any
   unfiltered Console read returns `forbidden`.
 
-For a Kubernaut CR in `kubernaut-system`, bind the rendered role with your
-own RBAC objects (not through the Kubernaut CR):
+For any Kubernaut CR location, bind the rendered role with your own RBAC
+objects (not through the Kubernaut CR):
 
 ```bash
 oc create clusterrolebinding console-inventory-readers \
-  --clusterrole=kubernaut-system-console-inventory-reader \
+  --clusterrole=kubernaut-console-inventory-reader \
   --group=console-readers
 ```
 
@@ -976,7 +976,15 @@ Denied"](https://gist.github.com/jordigilh/5984f65c88da042f2207825a9e57df62).
 
 **Upgrading from the pre-v1.6 persona/binding model.** v1.6 is pre-GA and
 expects clean deployments ([DD-682](../design/DD-682-roles-only-rbac.md));
-the operator does not migrate the retired RBAC. If you deployed the
+the operator does not migrate the retired RBAC. The same applies to the
+console role rename ([#692](https://github.com/jordigilh/kubernaut-operator/issues/692),
+[DD-692](../design/DD-692-console-role-names.md)): the operator prunes the
+old `<namespace>-console-*` roles and renders the fixed
+`kubernaut-console-*` names in the same reconcile, but any
+administrator-owned ClusterRoleBinding or RoleBinding you created against
+the old prefixed names is yours — re-point it (delete + recreate, RoleRef
+is immutable) at `kubernaut-console-access`, `kubernaut-console-reader` or
+`kubernaut-console-inventory-reader`. If you deployed the
 former `roleBindings`/`consoleAccessGroups` surface, remove its stale
 user-facing RBAC yourself — those objects keep granting authorization
 the operator no longer tracks:

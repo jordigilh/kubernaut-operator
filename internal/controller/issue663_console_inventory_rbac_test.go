@@ -68,7 +68,7 @@ var _ = Describe("Console inventory user-side target grants (#663)", func() {
 		reconcileToDeployPhase(ctx)
 
 		role := &rbacv1.ClusterRole{}
-		roleKey := types.NamespacedName{Name: resources.ConsoleInventoryReaderClusterRoleName(cr)}
+		roleKey := types.NamespacedName{Name: resources.ConsoleInventoryReaderClusterRoleName}
 		Expect(k8sClient.Get(ctx, roleKey, role)).To(Succeed())
 
 		By("pinning the rendered grant to the pinned upstream allowlist contract")
@@ -94,7 +94,7 @@ var _ = Describe("Console inventory user-side target grants (#663)", func() {
 		Expect(k8sClient.Create(ctx, newMinimalCR())).To(Succeed())
 		reconcileToRunning(ctx)
 
-		roleKey := types.NamespacedName{Name: testNamespace + "-console-inventory-reader"}
+		roleKey := types.NamespacedName{Name: resources.ConsoleInventoryReaderClusterRoleName}
 		By("sanity: the role exists while apiFrontend is enabled")
 		Expect(k8sClient.Get(ctx, roleKey, &rbacv1.ClusterRole{})).To(Succeed())
 
@@ -129,7 +129,7 @@ var _ = Describe("Console inventory user-side target grants (#663)", func() {
 			RoleRef: rbacv1.RoleRef{
 				APIGroup: rbacv1.GroupName,
 				Kind:     "ClusterRole",
-				Name:     resources.ConsoleInventoryReaderClusterRoleName(cr),
+				Name:     resources.ConsoleInventoryReaderClusterRoleName,
 			},
 			Subjects: []rbacv1.Subject{{
 				Kind:     rbacv1.GroupKind,
@@ -186,7 +186,7 @@ var _ = Describe("Console inventory user-side target grants (#663)", func() {
 			RoleRef: rbacv1.RoleRef{
 				APIGroup: rbacv1.GroupName,
 				Kind:     "ClusterRole",
-				Name:     resources.ConsoleInventoryReaderClusterRoleName(cr),
+				Name:     resources.ConsoleInventoryReaderClusterRoleName,
 			},
 			Subjects: []rbacv1.Subject{{
 				Kind:     rbacv1.GroupKind,
