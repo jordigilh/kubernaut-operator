@@ -100,7 +100,7 @@ roles, each still rendered unbound.
 
 | Requirement | Tier | Evidence | Control mapping |
 |---|---|---|---|
-| #692 names are fixed constants, namespace-independent | UT | `internal/resources/issue692_console_role_names_test.go` (rendered names, no CR-namespace derivation, cross-namespace identity, length budget) | SOC 2 CC6.1; FedRAMP AC-6; ASVS V4.1 |
+| #692 names are fixed constants, namespace-independent | UT | `internal/resources/issue692_console_role_names_test.go` (rendered names, no CR-namespace derivation, cluster-scope pin) | SOC 2 CC6.1; FedRAMP AC-6 |
 | #692 roles stay cluster-scoped (spike outcome) | UT | same file: cluster-scope pin so the cluster-scoped SARs keep working | FedRAMP AC-6 |
 | #289/#636/#663 role shapes unchanged | UT | existing rbac/issue636/issue663 specs, updated to the constant names | AC-3 / AC-6 |
 | Reconciliation path renders/prunes/finalizes the renamed roles | IT | IT-CONSOLE-001/005/006/008/009/663-* (envtest, updated to the constant names) | AC-3 / AC-6 |

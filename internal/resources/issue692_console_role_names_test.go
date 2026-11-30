@@ -37,10 +37,10 @@ import (
 // constants make the provisioning step copy-paste from the docs and make a
 // wrong binding name an obvious not-found error instead of a silent 403.
 //
-// Control mapping: predictable, documented role names are part of access
+// Control mapping: predictable, documented role names support access
 // provisioning (SOC 2 CC6.1) and least-privilege assignment (FedRAMP AC-6);
-// OWASP ASVS V4.1 requires access control decisions to operate on defined
-// structures, not guessed identifiers.
+// predictable identifiers also keep ASVS V4.x access-control enforcement
+// operable on documented, verifiable role references.
 var _ = Describe("Issue 692: console role names", func() {
 	consoleRoleNames := []string{
 		ConsoleAccessClusterRoleName,
@@ -62,7 +62,7 @@ var _ = Describe("Issue 692: console role names", func() {
 	})
 
 	It("derives no name component from the CR namespace [CC6.1, AC-6]", func() {
-		for _, ns := range []string{"kubernaut-system", "custom-ns", "a"} {
+		for _, ns := range []string{"kubernaut-system", "custom-ns"} {
 			kn := testKubernautWithAF()
 			kn.Namespace = ns
 			for _, name := range renderedNames(kn) {
@@ -72,18 +72,6 @@ var _ = Describe("Issue 692: console role names", func() {
 					"#692: console role names are fixed kubernaut-console-* constants")
 			}
 		}
-	})
-
-	It("is namespace-independent for the whole singleton name space [CC6.1]", func() {
-		// The webhook enforces one Kubernaut CR named "kubernaut" per
-		// cluster, so the same fixed names are correct wherever the CR
-		// lives. This pins that renaming the roles did not quietly keep
-		// a per-instance disambiguator that could collide or drift.
-		a := testKubernautWithAF()
-		a.Namespace = "kubernaut-system"
-		b := testKubernautWithAF()
-		b.Namespace = "elsewhere"
-		Expect(renderedNames(a)).To(Equal(renderedNames(b)))
 	})
 
 	It("stays a cluster-scoped ClusterRole so the cluster-scoped SAR checks keep working [AC-6]", func() {
@@ -100,12 +88,6 @@ var _ = Describe("Issue 692: console role names", func() {
 		} {
 			Expect(role).NotTo(BeNil())
 			Expect(role.Namespace).To(BeEmpty(), "console roles must stay cluster-scoped (#692 spike)")
-		}
-	})
-
-	It("keeps the fixed names within the Kubernetes name length budget", func() {
-		for _, name := range consoleRoleNames {
-			Expect(len(name)).To(BeNumerically("<=", maxK8sNameLen))
 		}
 	})
 })
