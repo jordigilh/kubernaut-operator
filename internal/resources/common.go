@@ -270,7 +270,13 @@ func InterServiceTLSCertDirFor(kn *kubernautv1alpha2.Kubernaut) string {
 // ~250KiB, plus provider CA material), so 1Mi keeps ~4x headroom while
 // bounding tmpfs consumption; it matches the 1Mi settled for the chart's
 // certificate-bootstrap Job in the #690 review so the register carries a
-// single agreed number.
+// single agreed number. The WFE (E-2) payload is smaller still: the
+// selected inter-service CA (~2-5KiB across TLS source modes) plus the
+// admin-supplied AAP CA (kilobyte-scale PEM material; a bundle exceeding
+// ~1Mi would require hundreds of certificates), leaving ~100x headroom.
+// A pathologically oversized admin-supplied bundle fails closed and
+// observably: the build-ca-bundle init container cannot write to the
+// full tmpfs and the pod never starts — no silent trust downgrade.
 var ambientCAStagingSizeLimit = resource.NewQuantity(1024*1024, resource.BinarySI)
 
 // InterServiceTLSCAFileFor resolves the chart-compatible inter-service client

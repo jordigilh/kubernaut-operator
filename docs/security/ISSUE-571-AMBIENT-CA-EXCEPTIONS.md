@@ -84,7 +84,12 @@ AAP CA must therefore be merged into one file before the process starts.
 
 **Exception shape**: `build-ca-bundle` runs only as an init container; the
 `combined-ca` staging volume is **memory-backed and bounded**
-(`emptyDir.medium: Memory`, `sizeLimit: 1Mi`); the long-running container
+(`emptyDir.medium: Memory`, `sizeLimit: 1Mi` — the staged payload is the
+selected inter-service CA, ~2-5KiB across TLS source modes, plus the
+admin-supplied AAP CA, kilobyte-scale PEM material, leaving ~100x headroom;
+a pathologically oversized admin bundle fails closed and observably when
+the init container cannot write to the full tmpfs); the long-running
+container
 mounts it **read-only**; no static `SSL_CERT_FILE`/`SSL_CERT_DIR` env is
 declared (the `tlsCaFile` config field flows through the runtime adapter per
 `DD-TLS-001`).
