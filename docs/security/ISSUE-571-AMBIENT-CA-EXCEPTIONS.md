@@ -1,8 +1,13 @@
 # ISSUE-571: Ambient CA Exception Register — Threat-Model Documentation
 
 **Issue**: [kubernaut-operator#571](https://github.com/jordigilh/kubernaut-operator/issues/571)
-**Status**: Approved exception lane (post-spike, 2026-11-24)
-**Upstream unblock tracker**: [kubernaut#2548](https://github.com/jordigilh/kubernaut/issues/2548)
+**Status**: Approved exception lane (post-spike, 2026-11-24; E-3 eliminated
+and register reconciled 2026-11-29)
+**Unblock trackers**: [kubernaut#2548](https://github.com/jordigilh/kubernaut/issues/2548)
+(contract guardrails, landed), [kubernaut#2540](https://github.com/jordigilh/kubernaut/issues/2540)
+(FMC scoped MCP Gateway trust, landed — closed E-3),
+[kubernaut#2736](https://github.com/jordigilh/kubernaut/issues/2736)
+(E-2, low priority), [oauth2-proxy#3621](https://github.com/oauth2-proxy/oauth2-proxy/issues/3621) (E-1, third-party — outside our control)
 **Related**: `DD-TLS-001` (upstream no-write ambient CA trust injection), `BR-SECURITY-2545`, operator issue #404
 
 ## Purpose
@@ -11,12 +16,14 @@ Issue #571 requires that no long-running production operand container holds a
 writable directory solely for ambient CA injection, `SSL_CERT_FILE`,
 `SSL_CERT_DIR`, or TLS/SSL certificate assembly. The 11 core operand
 Deployments were migrated to the upstream runtime ambient-CA contract
-(`5931441`, `UT-TLS-2545-OP-001/002`). Three rendering paths remain on the
+(`5931441`, `UT-TLS-2545-OP-001/002`). The former FleetMetadataCache
+exception (E-3) was **eliminated** after upstream kubernaut#2540 delivered
+the scoped `mcpGateway.tlsCaFile` trust lane (see the elimination record
+below). Two rendering paths remain on the
 legacy pattern because their elimination is **blocked on upstream runtime
 changes** — an operator-only workaround would bypass upstream TLS semantics,
-which issue #571 explicitly forbids. Separately, a fourth path, the chart's
-development
-certificate bootstrap hook Job, stages generated CA material in a writable
+which issue #571 explicitly forbids. Separately, the chart's development
+certificate bootstrap hook Job stages generated CA material in a writable
 `/tmp` by design (development-mode only, never a production operand). This
 register documents each retained exception under the issue's own escape hatch:
 
@@ -27,8 +34,10 @@ register documents each retained exception under the issue's own escape hatch:
 
 Every exception below holds that shape — E-4 differs from E-1/E-2 in that
 no long-running container exists at all. Contract tests
-(`UT-TLS-571-001..004`, `internal/resources/ambient_ca_2545_test.go`),
-`UT-TLS-571-005` on the rendered chart (`test/helm/chart_test.go`), and the
+(`UT-TLS-571-001..004` and the corpus-wide `UT-TLS-571-006`,
+`internal/resources/ambient_ca_2545_test.go`),
+`UT-TLS-571-005` on the rendered chart (`test/helm/chart_test.go`), the
+FMC reconciliation IT (`IT-TLS-571-OP-001`), and the
 Console lifecycle integration test enforce it.
 
 ## Exception register
@@ -47,7 +56,7 @@ certificate-verified against self-signed IdP CAs without changing the image.
 
 **Exception shape**: `build-ca-bundle` runs only as an init container; the
 `combined-ca` staging volume is **memory-backed and bounded**
-(`emptyDir.medium: Memory`, `sizeLimit: 16Mi`); the oauth2-proxy container
+(`emptyDir.medium: Memory`, `sizeLimit: 1Mi`); the oauth2-proxy container
 mounts it **read-only**.
 
 **Unblock condition**: upstream oauth2-proxy fix routing backend logout
@@ -75,39 +84,66 @@ AAP CA must therefore be merged into one file before the process starts.
 
 **Exception shape**: `build-ca-bundle` runs only as an init container; the
 `combined-ca` staging volume is **memory-backed and bounded**
-(`emptyDir.medium: Memory`, `sizeLimit: 16Mi`); the long-running container
+(`emptyDir.medium: Memory`, `sizeLimit: 1Mi` — the staged payload is the
+selected inter-service CA, ~2-5KiB across TLS source modes, plus the
+admin-supplied AAP CA, kilobyte-scale PEM material, leaving ~100x headroom;
+a pathologically oversized admin bundle fails closed and observably when
+the init container cannot write to the full tmpfs); the long-running
+container
 mounts it **read-only**; no static `SSL_CERT_FILE`/`SSL_CERT_DIR` env is
 declared (the `tlsCaFile` config field flows through the runtime adapter per
 `DD-TLS-001`).
 
-**Unblock condition**: upstream kubernaut#2548 delivering a reloadable
-transport that consumes a multi-CA directory. On adoption, replace the merge
-with a read-only projected volume holding both CA files.
+**Unblock condition**: an upstream `AnsibleConfig`-scoped AAP CA field (or a
+`DefaultBaseTransport` that consumes a multi-CA directory). Status verified
+2026-11-29: upstream kubernaut#2548 (PR #2721) delivered the TLS
+writable-directory **contract guardrails only** — the detector and source
+guards — not this runtime change; `sharedtls.DefaultBaseTransport()` still
+trusts only the single `TLS_CA_FILE` file and `AnsibleConfig` carries no
+AAP-scoped CA field. Tracked upstream as
+[kubernaut#2736](https://github.com/jordigilh/kubernaut/issues/2736)
+(low priority: the ansible/AAP execution lane does not work for fleet
+scenarios today, so this gap blocks no current qualification). On adoption,
+replace the merge with a read-only projected volume holding both CA files.
 
-### E-3 — FleetMetadataCache static `SSL_CERT_FILE`
+### E-3 — FleetMetadataCache static `SSL_CERT_FILE` (ELIMINATED)
 
-**Location**: `internal/resources/fleetmetadatacache.go`
+**Status**: eliminated 2026-11-29; no longer an exception.
+
+**Location (former)**: `internal/resources/fleetmetadatacache.go`
 (`FleetMetadataCacheDeployment` env).
 
-**Why it exists**: upstream `cmd/fleetmetadatacache` never calls
-`sharedtls.InjectAmbientCACerts`; its MCP Gateway session transport reads no
-explicit CA field. A static `SSL_CERT_FILE` pointing at the read-only
-inter-service CA file is the only private-CA trust path.
+**Why it existed**: upstream `cmd/fleetmetadatacache` never called
+`sharedtls.InjectAmbientCACerts`; its MCP Gateway session transport read no
+explicit CA field, so a static `SSL_CERT_FILE` pointing at the read-only
+inter-service CA file was the only private-CA trust path.
 
-**Exception shape**: the env var points at `InterServiceTLSCAFileFor(kn)` — a
-**read-only ConfigMap-mounted file**; FMC renders **no writable volume** and
-performs no CA assembly.
+**How it was eliminated**: upstream
+[kubernaut#2540](https://github.com/jordigilh/kubernaut/issues/2540)
+(merged 2026-10-20) delivered the scoped MCP Gateway trust lane —
+`FleetConfig.MCPGateway.TLSCAFile` (`mcpGateway.tlsCAFile`) consumed by
+`mcpclient.WithMCPGatewayTLSCAFile` as a reloadable CA-aware transport that
+fails closed on an unreadable or invalid CA file. The lane is present in the
+operator's pinned go.mod revision (`v1.6.0-rc9.0.20261124…-5c9e9b274f3a`)
+and in the deployed rc29 FMC image (digest `a59fa06e…`, pinned 2026-10-29,
+post-merge). The operator already rendered `mcpGateway.tlsCAFile` defaulting
+to the read-only inter-service CA file, making the env var redundant: the
+Deployment now declares no ambient trust env at all, and FMC holds the same
+runtime-adapter contract as the 11 core Deployments.
 
-**Known trade-off**: Go's `SSL_CERT_FILE` replaces the default bundle *file*
-search but does not disable the default certificate *directory* scan
-(`SSL_CERT_DIR` unset): public roots present in the FMC image's certificate
-directories (for example `/etc/pki/tls/certs` on UBI) remain trusted. Whether
-a given public root verifies therefore depends on the image's directory
-contents rather than the complete system bundle. This nuance is accepted
-pending the upstream fix.
+**Deliberate behavior change (system-trust lane)**: previously the env var
+was set to the inter-service CA regardless of the CR's trust source, so a CR
+selecting `source: system` while the gateway served an inter-service-CA
+certificate verified by accident. Now `source: system` omits
+`mcpGateway.tlsCAFile` and the session transport uses Go system roots —
+the admin's trust choice is honored exactly. CRs mixing `source: system`
+with a private-CA gateway endpoint will fail TLS verification, which is the
+correct fail-closed semantics.
 
-**Unblock condition**: upstream kubernaut#2548 wiring FMC to the runtime
-ambient-CA adapter. On adoption, remove the env var from the Deployment.
+**Enforcement**: `UT-TLS-571-003` (revised) asserts no ambient env and no
+writable volume on FMC, plus the rendered `mcpGateway.tlsCAFile`;
+`IT-TLS-571-OP-001` asserts the same on the reconciled Deployment and
+ConfigMap through envtest.
 
 ### E-4 — Chart development certificate bootstrap Job
 
@@ -135,15 +171,18 @@ upstream rendered-bundle gate (kubernaut#2548, PR kubernaut#2721,
 `UT-TLS-2548-009`) requires for init-only `kind: Job` certificate staging.
 The `sizeLimit` is a **tmpfs volume capacity limit**: kubelet passes it to
 the mount as `size=`, so the kernel caps the staging directory at 1Mi.
-Unlike the E-1/E-2 register bound (`ambientCAStagingSizeLimit`, 16Mi, PR
-#689 — sized for merged CA bundles of unknown count), E-4 carries a
-dedicated 1Mi bound: this Job's staged payload is fixed and tiny (~10 KiB
-of RSA-2048 CA and serving material), so 1Mi is ~100x headroom while
-remaining a tighter node-RAM exhaustion guard. It
-bounds the volume only, not total container memory (the Job sets no memory
-limit, so process RAM is not capped: it may consume available node memory,
-with kubelet eviction and OOM handling responding to node pressure rather
-than imposing a bound). The enforced
+The E-1/E-2 register bound (`ambientCAStagingSizeLimit`) was reconciled to
+the same agreed 1Mi value (PR history: #689 originally set 16Mi sized for
+merged CA bundles of unknown count; the #690 review settled 1Mi as the
+agreed number, and the largest E-1 payload — Console's merged UBI system
+bundle plus provider CA, ~250KiB — keeps ~4x headroom within it). For both
+E-4 and E-1/E-2 the bound
+bounds the volume only, not total container memory (these containers set
+no memory limit, so process RAM is not capped: it may consume available
+node memory, with kubelet eviction and OOM handling responding to node
+pressure rather than imposing a bound). For E-1/E-2, exceeding the bound
+surfaces as the `build-ca-bundle` init container failing on a full tmpfs
+(pod CrashLoop), an observable fail-closed failure mode. The enforced
 anti-persistence contract is `medium: Memory`: it removes disk-backed
 *staging* of the generated material — the container's writable layer and
 node disk are never used as a scratch location (except on
@@ -184,9 +223,23 @@ scope** for #571 per the issue's own boundary:
 ## Enforcement
 
 - `UT-TLS-571-001..004` — `internal/resources/ambient_ca_2545_test.go`
+  (001/002: E-2/E-1 exception shapes; 003 revised: FMC holds the
+  runtime-adapter contract with no ambient env and no writable volume plus
+  the rendered `mcpGateway.tlsCAFile`; 004: no disk-backed combined-ca)
+- `UT-TLS-571-006` — `internal/resources/ambient_ca_2545_test.go`
+  (corpus-wide operand-side mirror of the upstream #2548 contract: every
+  operand Deployment builder — including the Console default and
+  logout-URL variants and the WFE AAP-CA path — declares no static
+  `SSL_CERT_FILE`/`SSL_CERT_DIR`/`TLS_CA_FILE` env outside the E-1
+  allowlist, and mounts CA/TLS material read-only from
+  secret/configMap/projected backing outside the E-1/E-2 combined-ca
+  exception lane)
 - `UT-TLS-571-005` — `test/helm/chart_test.go` (rendered chart: bootstrap
   Job staging volume is memory-backed, 1Mi-bounded, container root stays
   read-only)
+- `IT-TLS-571-OP-001` — `internal/controller/fleetmetadatacache_test.go`
+  (envtest: the reconciled FMC Deployment carries no ambient trust env and
+  the ConfigMap renders the scoped `mcpGateway.tlsCAFile`)
 - Console lifecycle IT — `internal/controller/kubernaut_lifecycle_test.go`
   (memory-backed combined-ca assertion on the reconciled Deployment)
 - `UT-TLS-2545-OP-001/002` — the 11 migrated Deployments remain on the
