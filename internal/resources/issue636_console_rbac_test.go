@@ -255,7 +255,7 @@ var _ = Describe("Issue #636: console direct-action RBAC audit", func() {
 			kn := testKubernautWithAF()
 			role := ConsoleReaderClusterRole(kn)
 			Expect(role).NotTo(BeNil())
-			Expect(role.Name).To(Equal(kn.Namespace + "-console-reader"))
+			Expect(role.Name).To(Equal(ConsoleReaderClusterRoleName))
 			Expect(role.Namespace).To(BeEmpty(), "role is cluster-scoped by design")
 			Expect(role.Rules).To(HaveLen(1))
 			rule := role.Rules[0]
@@ -280,13 +280,13 @@ var _ = Describe("Issue #636: console direct-action RBAC audit", func() {
 				Expect(role).NotTo(BeNil(), "the aggregator must never contain nil entries")
 				names = append(names, role.Name)
 			}
-			Expect(names).To(ContainElement(kn.Namespace + "-console-reader"))
+			Expect(names).To(ContainElement(ConsoleReaderClusterRoleName))
 
 			disabled := false
 			kn.Spec.APIFrontend.Enabled = &disabled
 			for _, role := range ClusterRoles(kn, testKnV2(kn)) {
 				Expect(role).NotTo(BeNil(), "AF-disabled aggregation must not contain nil entries")
-				Expect(role.Name).NotTo(Equal(kn.Namespace+"-console-reader"),
+				Expect(role.Name).NotTo(Equal(ConsoleReaderClusterRoleName),
 					"AF-disabled aggregation must drop the console-reader role")
 			}
 		})

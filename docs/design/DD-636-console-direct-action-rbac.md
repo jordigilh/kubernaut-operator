@@ -1,6 +1,6 @@
 # DD-636: Console Direct-Action RBAC Audit and Least-Privilege Roles
 
-**Status**: Accepted
+**Status**: Accepted (name details superseded in part by [DD-692](DD-692-console-role-names.md): the rendered roles `<ns>-console-access`/`<ns>-console-reader`/`<ns>-console-inventory-reader` are now the fixed constants `kubernaut-console-access`/`kubernaut-console-reader`/`kubernaut-console-inventory-reader`)
 **Decision Date**: 2026-11-22
 **Version**: 1.3
 **Confidence**: 92%

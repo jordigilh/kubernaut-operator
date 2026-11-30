@@ -3659,11 +3659,10 @@ var _ = Describe("Kubernaut Lifecycle", func() {
 			}
 
 			By("the operator-rendered console roles do exist")
-			knForNames := &kubernautv1alpha2.Kubernaut{ObjectMeta: metav1.ObjectMeta{Namespace: testNamespace}}
 			for _, name := range []string{
-				resources.ConsoleAccessClusterRoleName(knForNames),
-				resources.ConsoleReaderClusterRoleName(knForNames),
-				resources.ConsoleInventoryReaderClusterRoleName(knForNames),
+				resources.ConsoleAccessClusterRoleName,
+				resources.ConsoleReaderClusterRoleName,
+				resources.ConsoleInventoryReaderClusterRoleName,
 			} {
 				Expect(k8sClient.Get(ctx, types.NamespacedName{Name: name}, &rbacv1.ClusterRole{})).To(Succeed(),
 					"ClusterRole %q should exist after deploy", name)
@@ -3713,8 +3712,7 @@ var _ = Describe("Kubernaut Lifecycle", func() {
 			Expect(k8sClient.Create(ctx, newMinimalCR())).To(Succeed())
 			r := reconcileToRunning(ctx)
 
-			knForNames := &kubernautv1alpha2.Kubernaut{ObjectMeta: metav1.ObjectMeta{Namespace: testNamespace}}
-			crName := resources.ConsoleAccessClusterRoleName(knForNames)
+			crName := resources.ConsoleAccessClusterRoleName
 
 			Expect(k8sClient.Get(ctx, types.NamespacedName{Name: crName}, &rbacv1.ClusterRole{})).To(Succeed())
 			By("no console-access ClusterRoleBinding was ever created")
@@ -3804,9 +3802,7 @@ var _ = Describe("Kubernaut Lifecycle", func() {
 			reconcileToDeployPhase(ctx)
 
 			cr := &rbacv1.ClusterRole{}
-			err := k8sClient.Get(ctx, types.NamespacedName{Name: resources.ConsoleAccessClusterRoleName(&kubernautv1alpha2.Kubernaut{
-				ObjectMeta: metav1.ObjectMeta{Namespace: testNamespace},
-			})}, cr)
+			err := k8sClient.Get(ctx, types.NamespacedName{Name: resources.ConsoleAccessClusterRoleName}, cr)
 			Expect(err).NotTo(HaveOccurred(), "console-access ClusterRole should exist after deploy")
 			Expect(cr.Rules).To(HaveLen(1))
 			Expect(cr.Rules[0].APIGroups).To(ConsistOf("kubernaut.ai"))
@@ -3825,8 +3821,7 @@ var _ = Describe("Kubernaut Lifecycle", func() {
 			Expect(k8sClient.Create(ctx, newMinimalCR())).To(Succeed())
 			r := reconcileToRunning(ctx)
 
-			knForNames := &kubernautv1alpha2.Kubernaut{ObjectMeta: metav1.ObjectMeta{Namespace: testNamespace}}
-			crName := resources.ConsoleAccessClusterRoleName(knForNames)
+			crName := resources.ConsoleAccessClusterRoleName
 
 			Expect(k8sClient.Get(ctx, types.NamespacedName{Name: crName}, &rbacv1.ClusterRole{})).To(Succeed())
 
@@ -3857,9 +3852,8 @@ var _ = Describe("Kubernaut Lifecycle", func() {
 			Expect(k8sClient.Create(ctx, newMinimalCR())).To(Succeed())
 			reconcileToDeployPhase(ctx)
 
-			knForNames := &kubernautv1alpha2.Kubernaut{ObjectMeta: metav1.ObjectMeta{Namespace: testNamespace}}
 			cr := &rbacv1.ClusterRole{}
-			Expect(k8sClient.Get(ctx, types.NamespacedName{Name: resources.ConsoleReaderClusterRoleName(knForNames)}, cr)).
+			Expect(k8sClient.Get(ctx, types.NamespacedName{Name: resources.ConsoleReaderClusterRoleName}, cr)).
 				To(Succeed(), "console-reader ClusterRole should exist after deploy")
 			Expect(cr.Rules).To(HaveLen(1))
 			Expect(cr.Rules[0].APIGroups).To(ConsistOf("kubernaut.ai"))
@@ -3886,13 +3880,12 @@ var _ = Describe("Kubernaut Lifecycle", func() {
 			reconcileToDeployPhase(ctx)
 
 			By("no CRB in the cluster references the console-reader role")
-			knForNames := &kubernautv1alpha2.Kubernaut{ObjectMeta: metav1.ObjectMeta{Namespace: testNamespace}}
 			crbs := &rbacv1.ClusterRoleBindingList{}
 			Expect(k8sClient.List(ctx, crbs)).To(Succeed())
 			Expect(crbs.Items).NotTo(BeEmpty(), "precondition: the reconcile rendered CRBs")
 			for _, crb := range crbs.Items {
 				Expect(crb.RoleRef.Name).NotTo(Or(
-					Equal(resources.ConsoleReaderClusterRoleName(knForNames)),
+					Equal(resources.ConsoleReaderClusterRoleName),
 					HaveSuffix("-console-reader"),
 				), "binding %q must not implicitly reference console-reader (DD-662)", crb.Name)
 			}
@@ -3903,8 +3896,7 @@ var _ = Describe("Kubernaut Lifecycle", func() {
 			Expect(k8sClient.Create(ctx, newMinimalCR())).To(Succeed())
 			r := reconcileToRunning(ctx)
 
-			knForNames := &kubernautv1alpha2.Kubernaut{ObjectMeta: metav1.ObjectMeta{Namespace: testNamespace}}
-			crName := resources.ConsoleReaderClusterRoleName(knForNames)
+			crName := resources.ConsoleReaderClusterRoleName
 			Expect(k8sClient.Get(ctx, types.NamespacedName{Name: crName}, &rbacv1.ClusterRole{})).To(Succeed(),
 				"precondition: console-reader ClusterRole should exist")
 
@@ -3928,8 +3920,7 @@ var _ = Describe("Kubernaut Lifecycle", func() {
 			Expect(k8sClient.Create(ctx, newMinimalCR())).To(Succeed())
 			r := reconcileToRunning(ctx)
 
-			knForNames := &kubernautv1alpha2.Kubernaut{ObjectMeta: metav1.ObjectMeta{Namespace: testNamespace}}
-			crName := resources.ConsoleReaderClusterRoleName(knForNames)
+			crName := resources.ConsoleReaderClusterRoleName
 			Expect(k8sClient.Get(ctx, types.NamespacedName{Name: crName}, &rbacv1.ClusterRole{})).To(Succeed())
 
 			By("deleting the CR")

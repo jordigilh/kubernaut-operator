@@ -23,6 +23,7 @@ import (
 	. "github.com/onsi/gomega"
 	rbacv1 "k8s.io/api/rbac/v1"
 	"k8s.io/apimachinery/pkg/api/errors"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
@@ -152,7 +153,7 @@ var _ = Describe("Core cluster-scoped RBAC pruning on feature toggle-off (#341)"
 		By("sanity: console-access ClusterRole exists while apiFrontend is explicitly enabled")
 		caCR := &rbacv1.ClusterRole{}
 		Expect(k8sClient.Get(ctx, types.NamespacedName{
-			Name: testNamespace + "-console-access",
+			Name: resources.ConsoleAccessClusterRoleName,
 		}, caCR)).To(Succeed())
 
 		By("disabling apiFrontend")
@@ -169,9 +170,54 @@ var _ = Describe("Core cluster-scoped RBAC pruning on feature toggle-off (#341)"
 		}
 
 		By("verifying the console-access ClusterRole is pruned")
-		err := k8sClient.Get(ctx, types.NamespacedName{Name: testNamespace + "-console-access"}, caCR)
+		err := k8sClient.Get(ctx, types.NamespacedName{Name: resources.ConsoleAccessClusterRoleName}, caCR)
 		Expect(errors.IsNotFound(err)).To(BeTrue(),
 			"console-access ClusterRole should be pruned after apiFrontend.enabled=false, got: %v", err)
+	})
+
+	It("sweeps a pre-#692 namespace-prefixed console role on upgrade and renders the fixed name instead (#692)", func() {
+		createBYOSecrets(ctx)
+		Expect(k8sClient.Create(ctx, newMinimalCR())).To(Succeed())
+		reconcileToRunning(ctx)
+
+		By("seeding the pre-#692 prefixed leftover the way an older operator rendered it")
+		kn := &kubernautv1alpha2.Kubernaut{}
+		Expect(k8sClient.Get(ctx, singletonKey(), kn)).To(Succeed())
+		leftoverLabels := resources.CommonLabels(kn)
+		leftoverLabels[resources.LabelCoreClusterRBAC] = resources.LabelValueTrue
+		for _, oldName := range []string{
+			testNamespace + "-console-access",
+			testNamespace + "-console-reader",
+			testNamespace + "-console-inventory-reader",
+		} {
+			Expect(k8sClient.Create(ctx, &rbacv1.ClusterRole{ObjectMeta: metav1.ObjectMeta{
+				Name:   oldName,
+				Labels: leftoverLabels,
+			}})).To(Succeed(), "seeding pre-#692 leftover %q", oldName)
+		}
+
+		By("reconciling")
+		r := newReconciler()
+		_, err := r.Reconcile(ctx, reconcile.Request{NamespacedName: singletonKey()})
+		Expect(err).NotTo(HaveOccurred())
+
+		By("the old prefixed names are gone and the fixed names remain")
+		for _, oldName := range []string{
+			testNamespace + "-console-access",
+			testNamespace + "-console-reader",
+			testNamespace + "-console-inventory-reader",
+		} {
+			Expect(errors.IsNotFound(k8sClient.Get(ctx, types.NamespacedName{Name: oldName}, &rbacv1.ClusterRole{}))).To(BeTrue(),
+				"pre-#692 console role %q must be pruned by the generic label sweep", oldName)
+		}
+		for _, newName := range []string{
+			resources.ConsoleAccessClusterRoleName,
+			resources.ConsoleReaderClusterRoleName,
+			resources.ConsoleInventoryReaderClusterRoleName,
+		} {
+			Expect(k8sClient.Get(ctx, types.NamespacedName{Name: newName}, &rbacv1.ClusterRole{})).To(Succeed(),
+				"fixed console role %q must be rendered", newName)
+		}
 	})
 
 	It("creates hub Fleet caller group RBAC and prunes it when Fleet remote access is disabled (#457)", func() {
