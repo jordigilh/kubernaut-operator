@@ -366,6 +366,15 @@ func applyKubernautCR(ctx context.Context) error {
 // binding, so the qualification journey plays the administrator and
 // applies the binding itself, exactly as a production SRE would.
 func applyQualificationConsoleAccessCRB(ctx context.Context) error {
+	// #692: the CRB's roleRef follows the renamed role, and roleRef is
+	// immutable -- a binding left on a retained cluster by an earlier run
+	// (interrupted, or from the pre-rename operator) would make the apply
+	// below fail permanently. Delete first; --ignore-not-found keeps a
+	// fresh cluster unaffected.
+	if _, err := kubectl(ctx, "delete", "clusterrolebinding",
+		kubernautNamespace+"-qualification-console-access", "--ignore-not-found"); err != nil {
+		return fmt.Errorf("removing stale qualification console-access CRB: %w", err)
+	}
 	crb := &rbacv1.ClusterRoleBinding{
 		TypeMeta: metav1.TypeMeta{APIVersion: "rbac.authorization.k8s.io/v1", Kind: "ClusterRoleBinding"},
 		ObjectMeta: metav1.ObjectMeta{
