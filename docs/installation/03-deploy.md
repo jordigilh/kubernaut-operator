@@ -672,7 +672,7 @@ or delete them. Do not use a label-wide or target-wide cleanup.
 This is a separate, coarse-grained authorization gate from per-tool RBAC (AF v1.5.6+ / operator v1.5.8+): the Console's pre-flight check calls `GET /a2a/access` on AF, which runs a SubjectAccessReview against a synthetic `kubernaut.ai/console` resource. See [Additional RBAC for API Frontend](02-configure-services.md#additional-rbac-for-api-frontend) for how this is configured, and this dedicated writeup for full diagnosis (Keycloak group-claim verification, AF debug-log inspection): [Kubernaut Console: troubleshooting "Access Denied"](https://gist.github.com/jordigilh/5984f65c88da042f2207825a9e57df62).
 
 Quick check: if your ClusterRoleBindings already bind the user's groups
-to `<namespace>-console-access`, the CR is very likely already correct —
+to `kubernaut-console-access`, the CR is very likely already correct —
 the more common cause at that point is the denied user's JWT not actually
 carrying the expected `groups` claim.
 

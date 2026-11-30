@@ -30,6 +30,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	kubernautv1alpha2 "github.com/jordigilh/kubernaut-operator/api/v1alpha2"
+	"github.com/jordigilh/kubernaut-operator/internal/resources"
 )
 
 const (
@@ -358,12 +359,22 @@ func applyKubernautCR(ctx context.Context) error {
 }
 
 // applyQualificationConsoleAccessCRB binds the Keycloak fixture's "sre"
-// group to the operator-rendered <ns>-console-access ClusterRole through an
+// group to the operator-rendered console-access ClusterRole
+// (kubernaut-console-access, a fixed name since #692) through an
 // admin-owned ClusterRoleBinding. Under the roles-only RBAC model
 // (#682/#684) the operator renders roles only and never a user-facing
 // binding, so the qualification journey plays the administrator and
 // applies the binding itself, exactly as a production SRE would.
 func applyQualificationConsoleAccessCRB(ctx context.Context) error {
+	// #692: the CRB's roleRef follows the renamed role, and roleRef is
+	// immutable -- a binding left on a retained cluster by an earlier run
+	// (interrupted, or from the pre-rename operator) would make the apply
+	// below fail permanently. Delete first; --ignore-not-found keeps a
+	// fresh cluster unaffected.
+	if _, err := kubectl(ctx, "delete", "clusterrolebinding",
+		kubernautNamespace+"-qualification-console-access", "--ignore-not-found"); err != nil {
+		return fmt.Errorf("removing stale qualification console-access CRB: %w", err)
+	}
 	crb := &rbacv1.ClusterRoleBinding{
 		TypeMeta: metav1.TypeMeta{APIVersion: "rbac.authorization.k8s.io/v1", Kind: "ClusterRoleBinding"},
 		ObjectMeta: metav1.ObjectMeta{
@@ -372,7 +383,7 @@ func applyQualificationConsoleAccessCRB(ctx context.Context) error {
 		RoleRef: rbacv1.RoleRef{
 			APIGroup: "rbac.authorization.k8s.io",
 			Kind:     "ClusterRole",
-			Name:     kubernautNamespace + "-console-access",
+			Name:     resources.ConsoleAccessClusterRoleName,
 		},
 		Subjects: []rbacv1.Subject{{Kind: "Group", Name: "sre"}},
 	}

@@ -765,13 +765,32 @@ func RetiredToolClusterRoleNames(kn *kubernautv1alpha2.Kubernaut) []string {
 	return names
 }
 
-// ConsoleAccessClusterRoleName returns the name of the coarse-grained
-// console-access ClusterRole for label-prune and finalizer cleanup (#682:
-// the role stays operator-rendered; any user-facing binding is
-// administrator-owned).
-func ConsoleAccessClusterRoleName(kn *kubernautv1alpha2.Kubernaut) string {
-	return clusterRoleName(kn, "console-access")
-}
+// The three console role names are fixed, prefix-free constants (#692).
+// They stay ClusterRoles (cluster-scoped): the console gate
+// (kubernaut.ai/console use), the three kubernaut.ai/tools capability SARs
+// and the default unfiltered inventory list SAR are all cluster-scoped, so
+// a namespaced Role bound via RoleBinding could never satisfy them. The
+// historical <CR-namespace>- prefix bought multi-CR disambiguation that the
+// singleton webhook already guarantees (one CR named "kubernaut" per
+// cluster), while forcing deployers to derive the name from the CR location
+// before writing a binding -- a wrong guess failed silently as a SAR
+// denial. Fixed documented constants make binding copy-paste and a wrong
+// name an obvious not-found error.
+const (
+	// ConsoleAccessClusterRoleName is the name of the coarse-grained
+	// console-access ClusterRole for label-prune and finalizer cleanup
+	// (#682: the role stays operator-rendered; any user-facing binding is
+	// administrator-owned).
+	ConsoleAccessClusterRoleName = "kubernaut-console-access"
+
+	// ConsoleReaderClusterRoleName is the name of the console-reader
+	// ClusterRole (#636).
+	ConsoleReaderClusterRoleName = "kubernaut-console-reader"
+
+	// ConsoleInventoryReaderClusterRoleName is the name of the
+	// console-inventory-reader ClusterRole (#663).
+	ConsoleInventoryReaderClusterRoleName = "kubernaut-console-inventory-reader"
+)
 
 // ConsoleAccessClusterRole builds the coarse-grained kubernaut.ai/console
 // "use" ClusterRole gating all console/tool access (kubernaut#1919). It
@@ -785,7 +804,7 @@ func ConsoleAccessClusterRole(kn *kubernautv1alpha2.Kubernaut) *rbacv1.ClusterRo
 	}
 	return &rbacv1.ClusterRole{
 		ObjectMeta: metav1.ObjectMeta{
-			Name:   ConsoleAccessClusterRoleName(kn),
+			Name:   ConsoleAccessClusterRoleName,
 			Labels: CommonLabels(kn),
 		},
 		Rules: []rbacv1.PolicyRule{{
@@ -794,12 +813,6 @@ func ConsoleAccessClusterRole(kn *kubernautv1alpha2.Kubernaut) *rbacv1.ClusterRo
 			Verbs:     []string{"use"},
 		}},
 	}
-}
-
-// ConsoleReaderClusterRoleName returns the name of the console-reader
-// ClusterRole (#636).
-func ConsoleReaderClusterRoleName(kn *kubernautv1alpha2.Kubernaut) string {
-	return clusterRoleName(kn, "console-reader")
 }
 
 // ConsoleReaderClusterRole builds the least-privilege role for the console
@@ -827,7 +840,7 @@ func ConsoleReaderClusterRole(kn *kubernautv1alpha2.Kubernaut) *rbacv1.ClusterRo
 	}
 	return &rbacv1.ClusterRole{
 		ObjectMeta: metav1.ObjectMeta{
-			Name:   ConsoleReaderClusterRoleName(kn),
+			Name:   ConsoleReaderClusterRoleName,
 			Labels: CommonLabels(kn),
 		},
 		Rules: []rbacv1.PolicyRule{{
@@ -841,12 +854,6 @@ func ConsoleReaderClusterRole(kn *kubernautv1alpha2.Kubernaut) *rbacv1.ClusterRo
 			Verbs: []string{"use"},
 		}},
 	}
-}
-
-// ConsoleInventoryReaderClusterRoleName returns the name of the
-// console-inventory-reader ClusterRole (#663).
-func ConsoleInventoryReaderClusterRoleName(kn *kubernautv1alpha2.Kubernaut) string {
-	return clusterRoleName(kn, "console-inventory-reader")
 }
 
 // ConsoleInventoryReaderClusterRole builds the user-side local-target grant
@@ -884,7 +891,7 @@ func ConsoleInventoryReaderClusterRole(kn *kubernautv1alpha2.Kubernaut) *rbacv1.
 	}
 	return &rbacv1.ClusterRole{
 		ObjectMeta: metav1.ObjectMeta{
-			Name:   ConsoleInventoryReaderClusterRoleName(kn),
+			Name:   ConsoleInventoryReaderClusterRoleName,
 			Labels: CommonLabels(kn),
 		},
 		Rules: []rbacv1.PolicyRule{

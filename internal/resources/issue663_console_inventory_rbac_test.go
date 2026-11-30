@@ -195,7 +195,7 @@ var _ = Describe("Issue #663: console inventory user-side target grants", func()
 			kn := testKubernautWithAF()
 			role := ConsoleInventoryReaderClusterRole(kn)
 			Expect(role).NotTo(BeNil())
-			Expect(role.Name).To(Equal(kn.Namespace + "-console-inventory-reader"))
+			Expect(role.Name).To(Equal(ConsoleInventoryReaderClusterRoleName))
 			Expect(role.Namespace).To(BeEmpty(), "role is cluster-scoped by design")
 			Expect(role.Rules).To(HaveLen(len(goldenRules)),
 				"one rule per API group, mirroring the upstream allowlist grouping")
@@ -227,13 +227,13 @@ var _ = Describe("Issue #663: console inventory user-side target grants", func()
 				Expect(role).NotTo(BeNil(), "the aggregator must never contain nil entries")
 				names = append(names, role.Name)
 			}
-			Expect(names).To(ContainElement(kn.Namespace + "-console-inventory-reader"))
+			Expect(names).To(ContainElement(ConsoleInventoryReaderClusterRoleName))
 
 			disabled := false
 			kn.Spec.APIFrontend.Enabled = &disabled
 			for _, role := range ClusterRoles(kn, testKnV2(kn)) {
 				Expect(role).NotTo(BeNil(), "AF-disabled aggregation must not contain nil entries")
-				Expect(role.Name).NotTo(Equal(kn.Namespace+"-console-inventory-reader"),
+				Expect(role.Name).NotTo(Equal(ConsoleInventoryReaderClusterRoleName),
 					"AF-disabled aggregation must drop the console-inventory-reader role")
 			}
 		})
@@ -304,11 +304,12 @@ var _ = Describe("Issue #663: console inventory user-side target grants", func()
 	})
 
 	Describe("ConsoleInventoryReaderClusterRoleName", func() {
-		It("is namespace-prefixed for multi-instance safety", func() {
+		It("is the fixed prefix-free constant kubernaut-console-inventory-reader (#692)", func() {
 			kn := testKubernautWithAF()
-			Expect(ConsoleInventoryReaderClusterRoleName(kn)).
-				To(Equal(kn.Namespace + "-console-inventory-reader"))
-			Expect(strings.HasPrefix(ConsoleInventoryReaderClusterRoleName(kn), kn.Namespace+"-")).To(BeTrue())
+			Expect(ConsoleInventoryReaderClusterRoleName).
+				To(Equal("kubernaut-console-inventory-reader"))
+			Expect(strings.Contains(ConsoleInventoryReaderClusterRoleName, kn.Namespace)).To(BeFalse(),
+				"#692: the console role names must not leak the CR namespace")
 		})
 	})
 
