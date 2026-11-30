@@ -99,8 +99,10 @@ var _ = Describe("ClusterRoles", func() {
 			ns + "-authwebhook-role",
 			ns + "-alertmanager-view",
 			ns + "-gateway-signal-source",
+			ns + "-apifrontend-role",
 			// #692: the three console roles use fixed, prefix-free names --
 			// cluster-scoped constants independent of the CR namespace.
+			ConsoleAccessClusterRoleName,
 			ConsoleReaderClusterRoleName,
 			ConsoleInventoryReaderClusterRoleName,
 		}
