@@ -3,10 +3,11 @@
 **Issue**: [kubernaut-operator#571](https://github.com/jordigilh/kubernaut-operator/issues/571)
 **Status**: Approved exception lane (post-spike, 2026-11-24; E-3 eliminated
 and register reconciled 2026-11-29)
-**Upstream unblock trackers**: [kubernaut#2548](https://github.com/jordigilh/kubernaut/issues/2548)
+**Unblock trackers**: [kubernaut#2548](https://github.com/jordigilh/kubernaut/issues/2548)
 (contract guardrails, landed), [kubernaut#2540](https://github.com/jordigilh/kubernaut/issues/2540)
 (FMC scoped MCP Gateway trust, landed — closed E-3),
-[oauth2-proxy#3621](https://github.com/oauth2-proxy/oauth2-proxy/issues/3621) (E-1)
+[kubernaut#2736](https://github.com/jordigilh/kubernaut/issues/2736)
+(E-2, low priority), [oauth2-proxy#3621](https://github.com/oauth2-proxy/oauth2-proxy/issues/3621) (E-1, third-party — outside our control)
 **Related**: `DD-TLS-001` (upstream no-write ambient CA trust injection), `BR-SECURITY-2545`, operator issue #404
 
 ## Purpose
@@ -94,9 +95,11 @@ declared (the `tlsCaFile` config field flows through the runtime adapter per
 writable-directory **contract guardrails only** — the detector and source
 guards — not this runtime change; `sharedtls.DefaultBaseTransport()` still
 trusts only the single `TLS_CA_FILE` file and `AnsibleConfig` carries no
-AAP-scoped CA field. No open upstream issue currently tracks this gap; one
-should be filed before the next elimination pass. On adoption, replace the
-merge with a read-only projected volume holding both CA files.
+AAP-scoped CA field. Tracked upstream as
+[kubernaut#2736](https://github.com/jordigilh/kubernaut/issues/2736)
+(low priority: the ansible/AAP execution lane does not work for fleet
+scenarios today, so this gap blocks no current qualification). On adoption,
+replace the merge with a read-only projected volume holding both CA files.
 
 ### E-3 — FleetMetadataCache static `SSL_CERT_FILE` (ELIMINATED)
 
