@@ -1,6 +1,6 @@
 # DD-662: Console Read Capability Model (Persona Mapping and Proxy)
 
-**Status**: Accepted
+**Status**: Accepted (rendered-name references to `<namespace>-console-reader` below are superseded by [DD-692](DD-692-console-role-names.md): the role is now the fixed constant `kubernaut-console-reader`)
 **Decision Date**: 2026-11-23
 **Version**: 1.0
 **Confidence**: 93%

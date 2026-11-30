@@ -218,7 +218,7 @@ Each feature maps to a business outcome the operator must deliver.
 | Precondition | CR with non-singleton name created |
 | Steps | 1. Reconcile |
 | Expected | No finalizer added; no resources created; no status set |
-| Tests | "should not create any resources for a non-singleton CR name", "should use namespace-prefixed names for cluster-scoped resources" |
+| Tests | "should not create any resources for a non-singleton CR name", "should use namespace-prefixed names for cluster-scoped resources" (exception: the three console roles use fixed `kubernaut-console-*` names since #692) |
 
 ### 6.2 Tier 2: Configuration Correctness
 
@@ -266,7 +266,7 @@ Each feature maps to a business outcome the operator must deliver.
 |-------|-------|
 | Precondition | CR in namespace "default" |
 | Steps | 1. Deploy to Running |
-| Expected | ClusterRole names prefixed with "default-" (e.g., "default-gateway-role") |
+| Expected | ClusterRole names prefixed with "default-" (e.g., "default-gateway-role"); the three console roles are the exception — fixed `kubernaut-console-*` names since #692 |
 | Tests | "should use namespace-prefixed names for cluster-scoped resources" |
 
 #### TC-T3-02: Privilege Minimality
@@ -535,7 +535,7 @@ Tests are executed on every pull request via GitHub Actions. The pipeline:
 | 33 | Deletion | should always attempt AWX cleanup even when ansible is disabled |
 | 34 | Concurrent | should handle status patch safely under concurrent spec changes |
 | 35 | Singleton | should not create any resources for a non-singleton CR name |
-| 36 | Singleton | should use namespace-prefixed names for cluster-scoped resources |
+| 36 | Singleton | should use namespace-prefixed names for cluster-scoped resources (console roles excepted, #692) |
 | 37 | CRD Install | should create workload CRDs during migration phase |
 | 38 | CRD Install | should be idempotent on repeated EnsureCRDs calls |
 | 39 | Builders | should use default PostgreSQL port 5432 when not specified |
