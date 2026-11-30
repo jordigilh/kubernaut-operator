@@ -330,6 +330,56 @@ var _ = Describe("Ambient CA deployment contract (#2545)", func() {
 			"console+logout/oauth2-proxy": "SSL_CERT_FILE",
 		}
 
+		// assertNoAmbientEnv asserts the DD-TLS-001 env policy for one
+		// container list: no statically declared SSL_CERT_FILE/SSL_CERT_DIR/
+		// TLS_CA_FILE outside the E-1 allowlist.
+		assertNoAmbientEnv := func(entryName string, containers []corev1.Container) {
+			for _, c := range containers {
+				for _, env := range c.Env {
+					if allowedAmbientEnv[entryName+"/"+c.Name] == env.Name {
+						continue
+					}
+					Expect([]string{"SSL_CERT_FILE", "SSL_CERT_DIR", "TLS_CA_FILE"}).NotTo(ContainElement(env.Name),
+						entryName+"/"+c.Name+": ambient trust env is runtime-owned (DD-TLS-001)")
+				}
+			}
+		}
+
+		// assertCAMaterialMounts asserts the CA/TLS mount hygiene for one
+		// container list: CA/TLS-material mounts are read-only and
+		// secret/configMap/projected-backed. The E-1/E-2 combined-ca
+		// exception lane must be memory-backed and bounded; long-running
+		// containers may only read it — the init-only assembly container
+		// is the one permitted writer, kept explicit via longRunning=false.
+		assertCAMaterialMounts := func(entryName string, containers []corev1.Container, volumes map[string]corev1.Volume, longRunning bool) {
+			for _, c := range containers {
+				for _, m := range c.VolumeMounts {
+					v, known := volumes[m.Name]
+					Expect(known).To(BeTrue(), entryName+"/"+c.Name+" mounts unknown volume "+m.Name)
+
+					if v.Name == testVolumeCombinedCA {
+						if !longRunning {
+							// init-only assembly: the one permitted writer
+							continue
+						}
+						Expect(v.EmptyDir).NotTo(BeNil(), entryName+": combined-ca must be emptyDir-backed")
+						Expect(v.EmptyDir.Medium).To(Equal(corev1.StorageMediumMemory), entryName+": combined-ca staging must be memory-backed (no disk persistence)")
+						Expect(v.EmptyDir.SizeLimit).NotTo(BeNil(), entryName+": combined-ca staging must be bounded")
+						Expect(v.EmptyDir.SizeLimit.Value()).To(BeNumerically(">", 0), entryName+": combined-ca staging bound must be positive")
+						Expect(m.ReadOnly).To(BeTrue(), entryName+"/"+c.Name+": long-running containers must only read combined-ca")
+						continue
+					}
+
+					if caMaterialTokens(m.MountPath) || caMaterialTokens(m.Name) {
+						Expect(m.ReadOnly).To(BeTrue(),
+							entryName+"/"+c.Name+": CA/TLS material mount "+m.Name+" ("+m.MountPath+") must be read-only")
+						Expect([]bool{v.Secret != nil, v.ConfigMap != nil, v.Projected != nil}).To(ContainElement(true),
+							entryName+"/"+c.Name+": CA/TLS material volume "+m.Name+" must be secret/configMap/projected-backed, never emptyDir/hostPath/PVC")
+					}
+				}
+			}
+		}
+
 		for _, entry := range builders {
 			dep, err := entry.build()
 			Expect(err).NotTo(HaveOccurred(), entry.name)
@@ -339,71 +389,18 @@ var _ = Describe("Ambient CA deployment contract (#2545)", func() {
 				volumes[v.Name] = v
 			}
 
-			for _, c := range dep.Spec.Template.Spec.Containers {
-				for _, env := range c.Env {
-					if allowedAmbientEnv[entry.name+"/"+c.Name] == env.Name {
-						continue
-					}
-					Expect([]string{"SSL_CERT_FILE", "SSL_CERT_DIR", "TLS_CA_FILE"}).NotTo(ContainElement(env.Name),
-						entry.name+"/"+c.Name+": ambient trust env is runtime-owned (DD-TLS-001)")
-				}
-			}
-			for _, c := range dep.Spec.Template.Spec.InitContainers {
-				for _, env := range c.Env {
-					if allowedAmbientEnv[entry.name+"/"+c.Name] == env.Name {
-						continue
-					}
-					Expect([]string{"SSL_CERT_FILE", "SSL_CERT_DIR", "TLS_CA_FILE"}).NotTo(ContainElement(env.Name),
-						entry.name+"/"+c.Name+": ambient trust env is runtime-owned (DD-TLS-001)")
-				}
-			}
+			assertNoAmbientEnv(entry.name, dep.Spec.Template.Spec.Containers)
+			assertNoAmbientEnv(entry.name, dep.Spec.Template.Spec.InitContainers)
 
 			// Long-running containers: CA/TLS material is read-only and
 			// secret/configMap/projected-backed (or the E-1/E-2 combined-ca
 			// exception lane, read-only here).
-			for _, c := range dep.Spec.Template.Spec.Containers {
-				for _, m := range c.VolumeMounts {
-					v, known := volumes[m.Name]
-					Expect(known).To(BeTrue(), entry.name+"/"+c.Name+" mounts unknown volume "+m.Name)
-
-					if v.Name == testVolumeCombinedCA {
-						Expect(v.EmptyDir).NotTo(BeNil(), entry.name+": combined-ca must be emptyDir-backed")
-						Expect(v.EmptyDir.Medium).To(Equal(corev1.StorageMediumMemory), entry.name+": combined-ca staging must be memory-backed (no disk persistence)")
-						Expect(v.EmptyDir.SizeLimit).NotTo(BeNil(), entry.name+": combined-ca staging must be bounded")
-						Expect(v.EmptyDir.SizeLimit.Value()).To(BeNumerically(">", 0), entry.name+": combined-ca staging bound must be positive")
-						Expect(m.ReadOnly).To(BeTrue(), entry.name+"/"+c.Name+": long-running containers must only read combined-ca")
-						continue
-					}
-
-					if caMaterialTokens(m.MountPath) || caMaterialTokens(m.Name) {
-						Expect(m.ReadOnly).To(BeTrue(),
-							entry.name+"/"+c.Name+": CA/TLS material mount "+m.Name+" ("+m.MountPath+") must be read-only")
-						Expect([]bool{v.Secret != nil, v.ConfigMap != nil, v.Projected != nil}).To(ContainElement(true),
-							entry.name+"/"+c.Name+": CA/TLS material volume "+m.Name+" must be secret/configMap/projected-backed, never emptyDir/hostPath/PVC")
-					}
-				}
-			}
+			assertCAMaterialMounts(entry.name, dep.Spec.Template.Spec.Containers, volumes, true)
 
 			// Init containers: same backing hygiene applies (e.g. EM's
 			// wait-for-service-ca mounts a read-only ConfigMap); the
 			// combined-ca assembly mount is the one permitted writer.
-			for _, c := range dep.Spec.Template.Spec.InitContainers {
-				for _, m := range c.VolumeMounts {
-					v, known := volumes[m.Name]
-					Expect(known).To(BeTrue(), entry.name+"/"+c.Name+" mounts unknown volume "+m.Name)
-
-					if v.Name == testVolumeCombinedCA {
-						continue
-					}
-
-					if caMaterialTokens(m.MountPath) || caMaterialTokens(m.Name) {
-						Expect(m.ReadOnly).To(BeTrue(),
-							entry.name+"/"+c.Name+": CA/TLS material mount "+m.Name+" ("+m.MountPath+") must be read-only")
-						Expect([]bool{v.Secret != nil, v.ConfigMap != nil, v.Projected != nil}).To(ContainElement(true),
-							entry.name+"/"+c.Name+": CA/TLS material volume "+m.Name+" must be secret/configMap/projected-backed, never emptyDir/hostPath/PVC")
-					}
-				}
-			}
+			assertCAMaterialMounts(entry.name, dep.Spec.Template.Spec.InitContainers, volumes, false)
 		}
 	})
 })
