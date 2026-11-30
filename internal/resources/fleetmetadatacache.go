@@ -271,20 +271,17 @@ func FleetMetadataCacheDeployment(kn *kubernautv1alpha2.Kubernaut, knV2 *kuberna
 			mounts = append(mounts, corev1.VolumeMount{Name: "valkey-client-cert", MountPath: "/etc/valkey-tls/client", ReadOnly: true})
 		}
 	}
-	// SSL_CERT_FILE: FMC's actual MCP Gateway session transport
-	// (pkg/fleet/mcpclient.WithReloadableOAuth2Transport) falls back to an
-	// unmodified http.DefaultTransport for the real MCP protocol calls --
-	// OAuth2.TlsCaFile (config.yaml) only covers the separate OAuth2 token
-	// fetch. Setting SSL_CERT_FILE extends the process's Go system cert
-	// pool (additive: the container's own base-image trust directories are
-	// still scanned) to also trust this bundle, closing that gap without
-	// an upstream kubernaut-core code change. Tracked upstream for a proper
-	// fix (WithHTTPClient wiring in cmd/fleetmetadatacache/main.go).
-	env := []corev1.EnvVar{{Name: "SSL_CERT_FILE", Value: InterServiceTLSCAFileFor(tlsKn)}}
-
+	// #571 E-3 elimination: FMC's MCP Gateway session transport consumes
+	// the scoped, reloadable mcpGateway.tlsCAFile config field (upstream
+	// kubernaut#2540, mcpclient.WithMCPGatewayTLSCAFile — fail-closed on an
+	// unreadable CA file) rendered by FleetMetadataCacheConfigMap. No
+	// static ambient trust env is declared: SSL_CERT_FILE/SSL_CERT_DIR are
+	// runtime-owned per DD-TLS-001, and every other FMC trust consumer
+	// (Valkey, OAuth2 token fetch, ACM source, Kubernetes in-cluster
+	// client) reads its own explicit CA config field.
 	return buildDeployment(kn, DeploymentParams{
 		Component: ComponentFleetMetadataCache, ImageName: "fleetmetadatacache",
-		Resources: knV2.Spec.FleetMetadataCache.Resources, VolumeMounts: mounts, Volumes: volumes, Env: env,
+		Resources: knV2.Spec.FleetMetadataCache.Resources, VolumeMounts: mounts, Volumes: volumes,
 		Args: []string{"-config=/etc/fleetmetadatacache/config.yaml"},
 		Ports: []corev1.ContainerPort{
 			{Name: "api", ContainerPort: fleetMetadataCacheAPIPort, Protocol: corev1.ProtocolTCP},

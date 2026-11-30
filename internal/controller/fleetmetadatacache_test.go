@@ -283,6 +283,38 @@ var _ = Describe("Kubernaut Lifecycle", func() {
 			Expect(fmcVolume).To(BeTrue())
 		})
 
+		// #571 E-3 elimination: FMC's MCP Gateway session trust is the
+		// scoped mcpGateway.tlsCAFile config field (upstream kubernaut#2540),
+		// rendered by FleetMetadataCacheConfigMap and consumed by
+		// mcpclient.WithMCPGatewayTLSCAFile as a reloadable CA transport.
+		// No static ambient trust env may appear on the reconciled
+		// Deployment (DD-TLS-001: SSL_CERT_FILE/SSL_CERT_DIR are
+		// runtime-owned).
+		It("IT-TLS-571-OP-001 [AC-6, CM-7; SOC2 CC7.2; ASVS V15.2.5]: reconciles FMC with no ambient trust env and the scoped mcpGateway tlsCAFile", func() {
+			createBYOSecrets(ctx)
+			Expect(k8sClient.Create(ctx, newCRWithFMCEnabled())).To(Succeed())
+			enableFleetMetadataCache(ctx)
+			reconcileToRunning(ctx)
+
+			knV2 := &kubernautv1alpha2.Kubernaut{}
+			Expect(k8sClient.Get(ctx, singletonKey(), knV2)).To(Succeed())
+
+			fmc := &appsv1.Deployment{}
+			Expect(k8sClient.Get(ctx, types.NamespacedName{Name: resources.DeploymentName(resources.ComponentFleetMetadataCache), Namespace: testNamespace}, fmc)).To(Succeed())
+			containers := append(fmc.Spec.Template.Spec.Containers, fmc.Spec.Template.Spec.InitContainers...)
+			for _, c := range containers {
+				for _, env := range c.Env {
+					Expect([]string{"SSL_CERT_FILE", "SSL_CERT_DIR", "TLS_CA_FILE"}).NotTo(ContainElement(env.Name),
+						c.Name+" must not statically declare ambient trust env")
+				}
+			}
+
+			fmcConfig := &corev1.ConfigMap{}
+			Expect(k8sClient.Get(ctx, types.NamespacedName{Name: "fleetmetadatacache-config", Namespace: testNamespace}, fmcConfig)).To(Succeed())
+			Expect(fmcConfig.Data["config.yaml"]).To(ContainSubstring("tlsCAFile: "+resources.InterServiceTLSCAFileFor(knV2)),
+				"the MCP Gateway session trust must render as the scoped mcpGateway.tlsCAFile field")
+		})
+
 		// #647: IT-FLEET-521-RECONCILE-ACM was removed with the peer-model
 		// scope-check lane — the ACM surface is FMC's source, covered by
 		// IT-FLEET-647-SRC-001 below. Consumers render no backend and no

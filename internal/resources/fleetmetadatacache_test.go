@@ -291,18 +291,25 @@ var _ = Describe("FleetMetadataCacheDeployment", func() {
 		expectVolumeSourceConfigMap(dep, "tls-ca", TrustBundleConfigMapName)
 	})
 
-	It("sets SSL_CERT_FILE so the MCP Gateway session transport (which never reads OAuth2.TlsCaFile) also trusts the merged bundle", func() {
+	// #571 E-3 elimination: the MCP Gateway session transport consumes the
+	// scoped, reloadable mcpGateway.tlsCAFile config field (upstream
+	// kubernaut#2540, mcpclient.WithMCPGatewayTLSCAFile) rendered in
+	// FleetMetadataCacheConfigMap — no static SSL_CERT_FILE env remains.
+	It("declares no SSL_CERT_FILE/SSL_CERT_DIR ambient env; MCP Gateway session trust flows through mcpGateway.tlsCAFile", func() {
 		kn, knV2 := testKubernautWithFMC()
 		dep, err := FleetMetadataCacheDeployment(kn, knV2)
 		Expect(err).NotTo(HaveOccurred())
 		container := dep.Spec.Template.Spec.Containers[0]
-		found := false
 		for _, e := range container.Env {
-			if e.Name == "SSL_CERT_FILE" && e.Value == InterServiceTLSCAFile {
-				found = true
-			}
+			Expect([]string{"SSL_CERT_FILE", "SSL_CERT_DIR", "TLS_CA_FILE"}).NotTo(ContainElement(e.Name),
+				"ambient trust env is runtime-owned (DD-TLS-001); FMC session trust is the scoped tlsCaFile config field")
 		}
-		Expect(found).To(BeTrue(), "SSL_CERT_FILE env var not found")
+
+		cm, cmErr := FleetMetadataCacheConfigMap(kn, knV2)
+		Expect(cmErr).NotTo(HaveOccurred())
+		var cfg fleetMetadataCacheConfigYAML
+		Expect(yaml.Unmarshal([]byte(cm.Data["config.yaml"]), &cfg)).To(Succeed())
+		Expect(cfg.MCPGateway.TLSCAFile).To(Equal(InterServiceTLSCAFileFor(knV2)))
 	})
 
 	It("#398 [SC-8]: mounts valkey-ca and valkey-client-cert when spec.valkey.tls is configured, mirroring DataStorageDeployment", func() {
