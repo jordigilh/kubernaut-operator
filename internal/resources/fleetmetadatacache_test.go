@@ -66,6 +66,22 @@ var _ = Describe("FleetMetadataCacheConfigMap", func() {
 			"metricsAddr must be a genuinely separate port from healthAddr (:8081), not reuse it")
 	})
 
+	// #571 E-3 elimination, system-trust lane: selecting
+	// spec.fleet.mcpGateway.tls.source=system deliberately omits
+	// mcpGateway.tlsCAFile so the MCP session transport uses Go system
+	// roots (fail-closed for private-CA endpoints) — the register's
+	// documented behavior change.
+	It("omits mcpGateway.tlsCAFile when fleet.mcpGateway.tls.source is system", func() {
+		kn, knV2 := testKubernautWithFMC()
+		knV2.Spec.Fleet.MCPGateway.TLS = &kubernautv1alpha2.FleetTrustSpec{Source: kubernautv1alpha2.FleetTrustSourceSystem}
+		cm, err := FleetMetadataCacheConfigMap(kn, knV2)
+		Expect(err).NotTo(HaveOccurred())
+		var cfg fleetMetadataCacheConfigYAML
+		Expect(yaml.Unmarshal([]byte(cm.Data["config.yaml"]), &cfg)).To(Succeed())
+		Expect(cfg.MCPGateway.TLSCAFile).To(BeEmpty(),
+			"source: system must leave the MCP session transport on system roots, honoring the admin's trust choice")
+	})
+
 	// DD-362: FMC always renders mcpGateway.namespace from the shared
 	// spec.fleet.mcpGateway.namespace -- there is no per-component
 	// override (FleetOverrideSpec.Namespace was removed).

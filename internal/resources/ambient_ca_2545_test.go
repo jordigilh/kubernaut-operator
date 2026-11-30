@@ -21,6 +21,7 @@ import (
 
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/api/resource"
 	"sigs.k8s.io/yaml"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -143,6 +144,8 @@ var _ = Describe("Ambient CA deployment contract (#2545)", func() {
 				"the combined-ca staging volume must be memory-backed so a compromised process gains no disk-backed persistence location")
 			Expect(combined.EmptyDir.SizeLimit).To(Equal(ambientCAStagingSizeLimit),
 				"the combined-ca staging volume must be bounded")
+			Expect(combined.EmptyDir.SizeLimit.Cmp(resource.MustParse("1Mi"))).To(BeZero(),
+				"the staging bound is the single agreed register number (1Mi, #690 review settlement)")
 			Expect(isInitOnly(dep, "build-ca-bundle")).To(BeTrue(),
 				"CA assembly must run only in the init container, never in the long-running container")
 			for _, c := range dep.Spec.Template.Spec.Containers {
@@ -336,7 +339,16 @@ var _ = Describe("Ambient CA deployment contract (#2545)", func() {
 				volumes[v.Name] = v
 			}
 
-			for _, c := range append(dep.Spec.Template.Spec.Containers, dep.Spec.Template.Spec.InitContainers...) {
+			for _, c := range dep.Spec.Template.Spec.Containers {
+				for _, env := range c.Env {
+					if allowedAmbientEnv[entry.name+"/"+c.Name] == env.Name {
+						continue
+					}
+					Expect([]string{"SSL_CERT_FILE", "SSL_CERT_DIR", "TLS_CA_FILE"}).NotTo(ContainElement(env.Name),
+						entry.name+"/"+c.Name+": ambient trust env is runtime-owned (DD-TLS-001)")
+				}
+			}
+			for _, c := range dep.Spec.Template.Spec.InitContainers {
 				for _, env := range c.Env {
 					if allowedAmbientEnv[entry.name+"/"+c.Name] == env.Name {
 						continue
@@ -346,26 +358,41 @@ var _ = Describe("Ambient CA deployment contract (#2545)", func() {
 				}
 			}
 
-			for _, c := range append(dep.Spec.Template.Spec.Containers, dep.Spec.Template.Spec.InitContainers...) {
-				isInit := false
-				for _, ic := range dep.Spec.Template.Spec.InitContainers {
-					if ic.Name == c.Name {
-						isInit = true
-					}
-				}
+			// Long-running containers: CA/TLS material is read-only and
+			// secret/configMap/projected-backed (or the E-1/E-2 combined-ca
+			// exception lane, read-only here).
+			for _, c := range dep.Spec.Template.Spec.Containers {
 				for _, m := range c.VolumeMounts {
 					v, known := volumes[m.Name]
 					Expect(known).To(BeTrue(), entry.name+"/"+c.Name+" mounts unknown volume "+m.Name)
 
-					// Register exception lane: E-1/E-2 combined-ca staging.
 					if v.Name == testVolumeCombinedCA {
 						Expect(v.EmptyDir).NotTo(BeNil(), entry.name+": combined-ca must be emptyDir-backed")
 						Expect(v.EmptyDir.Medium).To(Equal(corev1.StorageMediumMemory), entry.name+": combined-ca staging must be memory-backed (no disk persistence)")
 						Expect(v.EmptyDir.SizeLimit).NotTo(BeNil(), entry.name+": combined-ca staging must be bounded")
 						Expect(v.EmptyDir.SizeLimit.Value()).To(BeNumerically(">", 0), entry.name+": combined-ca staging bound must be positive")
-						if !isInit {
-							Expect(m.ReadOnly).To(BeTrue(), entry.name+"/"+c.Name+": long-running containers must only read combined-ca")
-						}
+						Expect(m.ReadOnly).To(BeTrue(), entry.name+"/"+c.Name+": long-running containers must only read combined-ca")
+						continue
+					}
+
+					if caMaterialTokens(m.MountPath) || caMaterialTokens(m.Name) {
+						Expect(m.ReadOnly).To(BeTrue(),
+							entry.name+"/"+c.Name+": CA/TLS material mount "+m.Name+" ("+m.MountPath+") must be read-only")
+						Expect([]bool{v.Secret != nil, v.ConfigMap != nil, v.Projected != nil}).To(ContainElement(true),
+							entry.name+"/"+c.Name+": CA/TLS material volume "+m.Name+" must be secret/configMap/projected-backed, never emptyDir/hostPath/PVC")
+					}
+				}
+			}
+
+			// Init containers: same backing hygiene applies (e.g. EM's
+			// wait-for-service-ca mounts a read-only ConfigMap); the
+			// combined-ca assembly mount is the one permitted writer.
+			for _, c := range dep.Spec.Template.Spec.InitContainers {
+				for _, m := range c.VolumeMounts {
+					v, known := volumes[m.Name]
+					Expect(known).To(BeTrue(), entry.name+"/"+c.Name+" mounts unknown volume "+m.Name)
+
+					if v.Name == testVolumeCombinedCA {
 						continue
 					}
 
