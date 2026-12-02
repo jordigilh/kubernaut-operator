@@ -40,7 +40,9 @@ import (
 //     remediation, observation) is a named kubernaut.ai/tools "use" grant;
 //   - the console REST read projection capabilities
 //     (kubernaut_read_policy_scope, kubernaut_list_managed_resources,
-//     kubernaut_get_managed_resource, kubernaut#2584 / DD-AF-018) are the same
+//     kubernaut_get_managed_resource, kubernaut#2584 / DD-AF-018; extended
+//     by #697 with kubernaut_list_fleet_clusters /
+//     kubernaut_get_fleet_cluster, kubernaut#2750 / DD-AF-020) are the same
 //     kubernaut.ai/tools resource with a capability resourceName and are
 //     granted to no built-in persona; the dedicated console-reader role makes
 //     them bindable without inventing a persona mapping.
@@ -58,6 +60,10 @@ var _ = Describe("Issue #636: console direct-action RBAC audit", func() {
 		"kubernaut_read_policy_scope",
 		"kubernaut_list_managed_resources",
 		"kubernaut_get_managed_resource",
+		// #697: scoped fleet-registry Console cluster read contract
+		// (kubernaut#2750/#2753, DD-AF-020) — Clusters screen reads.
+		"kubernaut_list_fleet_clusters",
+		"kubernaut_get_fleet_cluster",
 	}
 
 	findRole := func(roles []*rbacv1.ClusterRole, suffix string) *rbacv1.ClusterRole {
@@ -251,7 +257,7 @@ var _ = Describe("Issue #636: console direct-action RBAC audit", func() {
 	})
 
 	Describe("ConsoleReaderClusterRole", func() {
-		It("grants exactly the three console REST read capabilities", func() {
+		It("grants exactly the five console REST read capabilities", func() {
 			kn := testKubernautWithAF()
 			role := ConsoleReaderClusterRole(kn)
 			Expect(role).NotTo(BeNil())

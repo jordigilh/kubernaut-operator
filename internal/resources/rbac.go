@@ -767,7 +767,7 @@ func RetiredToolClusterRoleNames(kn *kubernautv1alpha2.Kubernaut) []string {
 
 // The three console role names are fixed, prefix-free constants (#692).
 // They stay ClusterRoles (cluster-scoped): the console gate
-// (kubernaut.ai/console use), the three kubernaut.ai/tools capability SARs
+// (kubernaut.ai/console use), the kubernaut.ai/tools capability SARs
 // and the default unfiltered inventory list SAR are all cluster-scoped, so
 // a namespaced Role bound via RoleBinding could never satisfy them. The
 // historical <CR-namespace>- prefix bought multi-CR disambiguation that the
@@ -817,7 +817,9 @@ func ConsoleAccessClusterRole(kn *kubernautv1alpha2.Kubernaut) *rbacv1.ClusterRo
 
 // ConsoleReaderClusterRole builds the least-privilege role for the console
 // REST read projection (kubernaut#2584 / DD-AF-018): policy scope and
-// managed-resource inventory reads. AF authorizes these through the same
+// managed-resource inventory reads, extended by #697 with the
+// fleet-registry cluster read capabilities (kubernaut#2750, DD-AF-020).
+// AF authorizes these through the same
 // named kubernaut.ai/tools "use" SubjectAccessReview as every tool action,
 // so the capabilities are explicit resourceNames rather than a wildcard.
 //
@@ -850,6 +852,16 @@ func ConsoleReaderClusterRole(kn *kubernautv1alpha2.Kubernaut) *rbacv1.ClusterRo
 				"kubernaut_read_policy_scope",
 				"kubernaut_list_managed_resources",
 				"kubernaut_get_managed_resource",
+				// #697: scoped fleet-registry Console cluster read contract
+				// (kubernaut#2750/#2753, BR-API-021, DD-AF-020) for the
+				// Console Clusters screen. Identity + classification
+				// projection over the AF-owned FleetClusterRegistry; no
+				// user-side local-target reads, so console-inventory-reader
+				// is unaffected. kubernaut_get_audit_trail (#2749) is
+				// intentionally persona-only (l3-audit bundle, AC-6) and
+				// stays out of this coarse role.
+				"kubernaut_list_fleet_clusters",
+				"kubernaut_get_fleet_cluster",
 			},
 			Verbs: []string{"use"},
 		}},

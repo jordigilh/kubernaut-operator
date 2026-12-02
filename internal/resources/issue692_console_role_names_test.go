@@ -76,7 +76,7 @@ var _ = Describe("Issue 692: console role names", func() {
 
 	It("stays a cluster-scoped ClusterRole so the cluster-scoped SAR checks keep working [AC-6]", func() {
 		// The #692 spike: the console gate (kubernaut.ai/console use),
-		// the three tools capability SARs and the default unfiltered
+		// the tools capability SARs and the default unfiltered
 		// inventory list SAR are cluster-scoped; a namespaced Role bound
 		// via RoleBinding can never satisfy them. The roles must remain
 		// ClusterRoles (only their names changed).

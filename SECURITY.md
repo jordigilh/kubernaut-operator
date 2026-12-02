@@ -93,7 +93,7 @@ The operator requires these elevated permissions:
 | `<ns>-gateway-signal-source` | AlertManager pushes signals to Gateway | Created only when `gateway.enabled=true`. Bound to OCP alertmanager SA |
 | `<ns>-workflowexecution-awx` | WorkflowExecution talks to AWX/AAP | AWX Jobs (CRUD). Created only when `ansible.enabled=true` |
 | `kubernaut-console-access` | Opt-in console login gate (kubernaut#1919) | `kubernaut.ai/console` `use` only; grants no action. Fixed namespace-independent name (#692). Created only when `apiFrontend.enabled=true`; unbound — binding is administrator-owned (#682/#684) |
-| `kubernaut-console-reader` | Console REST read capabilities for the policy/inventory projection (#636) | `kubernaut.ai/tools` `use` on the three console read capability names. Fixed namespace-independent name (#692). Created only when `apiFrontend.enabled=true`; unbound by default |
+| `kubernaut-console-reader` | Console REST read capabilities for the policy/inventory/fleet-clusters projection (#636, #697) | `kubernaut.ai/tools` `use` on the five console read capability names (since #697: adds `kubernaut_list_fleet_clusters` / `kubernaut_get_fleet_cluster`). Fixed namespace-independent name (#692). Created only when `apiFrontend.enabled=true`; unbound by default |
 | `kubernaut-console-inventory-reader` | User-side local-target reads for the console inventory projection (#663) | `get`/`list` on AF's pinned 11-kind Gateway-aligned allowlist (core pods/services/nodes/PVs/namespaces; apps deployments/statefulsets/daemonsets/replicasets; batch jobs/cronjobs). Fixed namespace-independent name (#692). Created only when `apiFrontend.enabled=true`; unbound by default — binding (who may read) is the administrator's decision |
 
 #### Investigator RBAC Risk Assessment

@@ -31,7 +31,7 @@ bind path below),
 ## Context & Problem
 
 DD-636 rendered the `console-reader` ClusterRole (the three AF console REST
-read capabilities) unbound, because two questions had no decided answer:
+read capabilities — five since #697) unbound, because two questions had no decided answer:
 
 1. Which persona(s) own the console read capabilities?
 2. Does the operator-managed Console proxy `GET /api/v1/console/*`, and if
@@ -47,7 +47,8 @@ A #662 spike verified the upstream facts before deciding:
   design/test-plan docs (DD-AF-018, DD-FLEET-017, the kubernaut#2584
   implementation plan, the #2661 test plan). No upstream persona
   definition, Helm values entry, ClusterRole, or E2E fixture binds them to
-  any persona or group.
+  any persona or group. (Five capability names since #697; the fleet pair
+  lives in `pkg/apifrontend/clusterread`.)
 - Upstream authorization is per user: AF runs a `use` SAR on
   `kubernaut.ai/tools` with the capability `resourceName` as the invoking
   user (plus user-scoped local target SARs; remote reads use AF's backend
@@ -91,8 +92,8 @@ A #662 spike verified the upstream facts before deciding:
    bound. Users who lack the capability see AF's `forbidden` envelope and
    the SPA's corresponding read state — the intended deny-by-default
    behavior. The boundary is the capability SAR itself, not this role's
-   bind state: an administrator may equivalently grant `use` on the three
-   capability resourceNames through any other ClusterRole.
+   bind state: an administrator may equivalently grant `use` on the
+   capability resourceNames (five since #697) through any other ClusterRole.
 
 Rejected alternatives (with reasons):
 
@@ -106,8 +107,11 @@ Rejected alternatives (with reasons):
 ## Operator Contract (pinned by tests)
 
 - `ConsoleReaderClusterRole` renders exactly one rule: `use` on
-  `kubernaut.ai/tools` with the three capability names — no splitting, no
-  verb widening without a new DD (`issue662_console_read_model_test.go`).
+  `kubernaut.ai/tools` with the ~~three~~ five capability names (amended
+  2026-12-02 by #697, kubernaut#2750/DD-AF-020: adds
+  `kubernaut_list_fleet_clusters` / `kubernaut_get_fleet_cluster`) — no
+  splitting, no verb widening without a new DD
+  (`issue662_console_read_model_test.go`).
 - No operator-rendered ClusterRoleBinding — persona path, custom path, or
   derived console-access path — ever references `console-reader` implicitly.
 - ~~The only supported bind path is an explicit `clusterRoleName` reference
@@ -144,7 +148,7 @@ No new components. Documentation and pinning tests only:
 |---|---|---|---|
 | Issue #662 no implicit binding | UT | persona and derived console-access CRBs never reference console-reader; the custom path references it only on an explicit `clusterRoleName` | AC-6, CC6.3 |
 | Issue #662 explicit bind path | UT | `clusterRoleName` reference binds verbatim with the documented name | AC-3 |
-| Issue #662 coarse role shape | UT | one rule, three capabilities, `use` only | AC-6(2) |
+| Issue #662 coarse role shape | UT | one rule, five capabilities (v1.4, #697), `use` only | AC-6(2) |
 | IT-CONSOLE-010 | IT | after a real reconcile with persona bindings and the derived console-access CRB, no CRB in the cluster references console-reader | AC-6, CC6.3 |
 | Issue #636 suite | UT | unchanged and green (regression; controller ITs IT-CONSOLE-006/008/009 unchanged) | AC-3/AC-6 |
 
