@@ -767,7 +767,7 @@ func RetiredToolClusterRoleNames(kn *kubernautv1alpha2.Kubernaut) []string {
 
 // The three console role names are fixed, prefix-free constants (#692).
 // They stay ClusterRoles (cluster-scoped): the console gate
-// (kubernaut.ai/console use), the three kubernaut.ai/tools capability SARs
+// (kubernaut.ai/console use), the kubernaut.ai/tools capability SARs
 // and the default unfiltered inventory list SAR are all cluster-scoped, so
 // a namespaced Role bound via RoleBinding could never satisfy them. The
 // historical <CR-namespace>- prefix bought multi-CR disambiguation that the

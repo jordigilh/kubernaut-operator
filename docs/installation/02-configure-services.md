@@ -716,7 +716,7 @@ The operator renders three user-facing ClusterRoles whenever AF is enabled
 | Role | Grants | Notes |
 |---|---|---|
 | `kubernaut-console-access` | `kubernaut.ai/console` `use` | the login gate for check (2) |
-| `kubernaut-console-reader` | `use` on the three console read capabilities | see below |
+| `kubernaut-console-reader` | `use` on the five console read capabilities | see below |
 | `kubernaut-console-inventory-reader` | `get`/`list` on AF's pinned 11-kind inventory allowlist | see below |
 
 Bind them with your own RBAC objects, never through the Kubernaut CR:
