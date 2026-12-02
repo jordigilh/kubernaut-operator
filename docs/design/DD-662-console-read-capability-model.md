@@ -106,8 +106,11 @@ Rejected alternatives (with reasons):
 ## Operator Contract (pinned by tests)
 
 - `ConsoleReaderClusterRole` renders exactly one rule: `use` on
-  `kubernaut.ai/tools` with the three capability names — no splitting, no
-  verb widening without a new DD (`issue662_console_read_model_test.go`).
+  `kubernaut.ai/tools` with the ~~three~~ five capability names (amended
+  2026-12-02 by #697, kubernaut#2750/DD-AF-020: adds
+  `kubernaut_list_fleet_clusters` / `kubernaut_get_fleet_cluster`) — no
+  splitting, no verb widening without a new DD
+  (`issue662_console_read_model_test.go`).
 - No operator-rendered ClusterRoleBinding — persona path, custom path, or
   derived console-access path — ever references `console-reader` implicitly.
 - ~~The only supported bind path is an explicit `clusterRoleName` reference

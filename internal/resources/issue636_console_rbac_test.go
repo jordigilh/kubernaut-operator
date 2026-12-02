@@ -40,7 +40,9 @@ import (
 //     remediation, observation) is a named kubernaut.ai/tools "use" grant;
 //   - the console REST read projection capabilities
 //     (kubernaut_read_policy_scope, kubernaut_list_managed_resources,
-//     kubernaut_get_managed_resource, kubernaut#2584 / DD-AF-018) are the same
+//     kubernaut_get_managed_resource, kubernaut#2584 / DD-AF-018; extended
+//     by #697 with kubernaut_list_fleet_clusters /
+//     kubernaut_get_fleet_cluster, kubernaut#2750 / DD-AF-020) are the same
 //     kubernaut.ai/tools resource with a capability resourceName and are
 //     granted to no built-in persona; the dedicated console-reader role makes
 //     them bindable without inventing a persona mapping.

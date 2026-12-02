@@ -817,7 +817,9 @@ func ConsoleAccessClusterRole(kn *kubernautv1alpha2.Kubernaut) *rbacv1.ClusterRo
 
 // ConsoleReaderClusterRole builds the least-privilege role for the console
 // REST read projection (kubernaut#2584 / DD-AF-018): policy scope and
-// managed-resource inventory reads. AF authorizes these through the same
+// managed-resource inventory reads, extended by #697 with the
+// fleet-registry cluster read capabilities (kubernaut#2750, DD-AF-020).
+// AF authorizes these through the same
 // named kubernaut.ai/tools "use" SubjectAccessReview as every tool action,
 // so the capabilities are explicit resourceNames rather than a wildcard.
 //
