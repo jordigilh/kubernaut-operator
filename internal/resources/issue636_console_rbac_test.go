@@ -199,7 +199,7 @@ var _ = Describe("Issue #636: console direct-action RBAC audit", func() {
 			}
 		})
 
-		It("never grants a console REST read capability to a documented bundle", func() {
+		It("never grants a console REST read capability to a documented bundle except dual-use names", func() {
 			// #699 (kubernaut#2751): kubernaut_list_workflows is dual-use
 			// upstream — the console workflow-catalog capability shares its
 			// name with the pre-existing agent-session-scoped MCP
@@ -221,6 +221,33 @@ var _ = Describe("Issue #636: console direct-action RBAC audit", func() {
 						"bundle %q must not implicitly grant console reads; use the console-reader role",
 						bundle.Name)
 				}
+			}
+		})
+
+		It("keeps the dual-use carve-out minimal and alive (#699)", func() {
+			// Drift guard for the exemption above: every exempted name must
+			// be a real console capability AND a real documented MCP tool.
+			// A typo'd or cargo-culted future exemption fails the subset
+			// check; an upstream rename that removes the tool from every
+			// bundle makes the exemption dead and fails here, restoring the
+			// unconditional separation guarantee at the next touch.
+			dualUseNames := []string{"kubernaut_list_workflows"}
+			capabilitySet := make(map[string]bool, len(consoleCapabilities))
+			for _, capability := range consoleCapabilities {
+				capabilitySet[capability] = true
+			}
+			for _, name := range dualUseNames {
+				Expect(capabilitySet[name]).To(BeTrue(),
+					"dual-use carve-out name %q must be a console read capability", name)
+				documentedSomewhere := false
+				for _, bundle := range documentedBundles() {
+					if slices.Contains(bundle.Rules[0].ResourceNames, name) {
+						documentedSomewhere = true
+						break
+					}
+				}
+				Expect(documentedSomewhere).To(BeTrue(),
+					"dual-use carve-out name %q must appear in at least one documented bundle; otherwise drop the exemption", name)
 			}
 		})
 
@@ -275,7 +302,7 @@ var _ = Describe("Issue #636: console direct-action RBAC audit", func() {
 	})
 
 	Describe("ConsoleReaderClusterRole", func() {
-		It("grants exactly the five console REST read capabilities", func() {
+		It("grants exactly the seven console REST read capabilities", func() {
 			kn := testKubernautWithAF()
 			role := ConsoleReaderClusterRole(kn)
 			Expect(role).NotTo(BeNil())

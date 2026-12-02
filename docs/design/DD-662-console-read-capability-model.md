@@ -93,7 +93,7 @@ A #662 spike verified the upstream facts before deciding:
    the SPA's corresponding read state — the intended deny-by-default
    behavior. The boundary is the capability SAR itself, not this role's
    bind state: an administrator may equivalently grant `use` on the
-   capability resourceNames (five since #697) through any other ClusterRole.
+   capability resourceNames (five since #697; seven since #699) through any other ClusterRole.
 
 Rejected alternatives (with reasons):
 
@@ -153,7 +153,7 @@ No new components. Documentation and pinning tests only:
 |---|---|---|---|
 | Issue #662 no implicit binding | UT | persona and derived console-access CRBs never reference console-reader; the custom path references it only on an explicit `clusterRoleName` | AC-6, CC6.3 |
 | Issue #662 explicit bind path | UT | `clusterRoleName` reference binds verbatim with the documented name | AC-3 |
-| Issue #662 coarse role shape | UT | one rule, five capabilities (v1.4, #697), `use` only | AC-6(2) |
+| Issue #662 coarse role shape | UT | one rule, seven capabilities (v1.5, #699), `use` only | AC-6(2) |
 | IT-CONSOLE-010 | IT | after a real reconcile with persona bindings and the derived console-access CRB, no CRB in the cluster references console-reader | AC-6, CC6.3 |
 | Issue #636 suite | UT | unchanged and green (regression; controller ITs IT-CONSOLE-006/008/009 unchanged) | AC-3/AC-6 |
 

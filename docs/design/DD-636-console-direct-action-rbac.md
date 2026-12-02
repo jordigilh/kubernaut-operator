@@ -102,7 +102,7 @@ v1.0 and are rendered since v1.1 (Decision 6, #663).
 |---|---|---|---|
 | `console-access` | administrator-owned ClusterRoleBinding | `kubernaut.ai/console` `use` — the UI gate | Login-level only; never implies a tool |
 | ~~`tool-<persona>`~~ (removed in v1.3) | was OIDC groups from `spec.apiFrontend.rbac.roleBindings` | named tool actions | Replaced by documented example bundles administrators compose and bind |
-| `console-reader` | nothing by default | the five console REST read capabilities (v1.4, #697) | Bind through an administrator-owned external ClusterRoleBinding (rendered name is `<ns>-console-reader`) |
+| `console-reader` | nothing by default | the seven console REST read capabilities (v1.5, #699) | Bind through an administrator-owned external ClusterRoleBinding (rendered name is `<ns>-console-reader`) |
 | `console-inventory-reader` | nothing by default | user-side local-target `get`/`list` on AF's pinned 11-kind allowlist for the inventory projection | Operator renders the role only; bind with an external CRB (cluster-wide) or namespaced RoleBinding. A namespaced binding satisfies only namespace-filtered reads (eight namespaced kinds); the default unfiltered list SAR is cluster-scoped, so the default inventory page needs a cluster-level binding (#663) |
 | `<ns>-apifrontend-inventory-read` | AF ServiceAccount | backend metadata reads for the projection | Never a user grant |
 
@@ -206,7 +206,7 @@ mutation authority.
 | ~~Issue #636 golden persona matrix~~ (v1.3: documentation drift guard) | UT | the documented example bundles render exactly the audited tool set; drift fails loudly | AC-6 |
 | Issue #636 console-reader shape | UT | exactly seven capabilities (v1.5, #699), `use` on `tools`, cluster-scoped | AC-3 / AC-6(2) |
 | Issue #636 allow/deny boundary | UT | capabilities allowed; `kubernaut_approve`, remediation, unnamed tools, `console` gate, non-`use` verbs denied | AC-3, ASVS V4.1.1 |
-| Issue #636 no implicit capability | UT | no documented bundle holds a console read capability | AC-6, CC6.3 |
+| Issue #636 no implicit capability | UT | no documented bundle holds a console read capability, except the dual-use `kubernaut_list_workflows` (kubernaut#2751, #699 — also the pre-existing MCP workflow-catalog tool name) | AC-6, CC6.3 |
 | IT-CONSOLE-006 | IT | role rendered and left unbound after a real reconcile | AC-2 / CC6.1 |
 | ~~IT-CONSOLE-007~~ (removed in v1.3 with the persona roles) | IT | ~~persona tool additions reach the cluster through the reconciler~~ → superseded by the roles-only IT (no persona role, no user-facing CRB) | AC-6 |
 | IT-CONSOLE-008/009 | IT | prune on AF disable; finalizer cleanup | CM-2 / CC8.1 |
@@ -232,7 +232,9 @@ namespace and remain administrator-bound.
 ## Follow-Ups
 
 - **F1** — (#662) **Resolved 2026-11-23 by [DD-662](DD-662-console-read-capability-model.md)**:
-  no persona ever carries the console read capabilities — the coarse
+  no persona ever carries the console read capabilities (caveat since #699:
+  the dual-use `kubernaut_list_workflows` name is shared with the documented
+  MCP workflow-catalog tool, kubernaut#2751) — the coarse
   `console-reader` role is the permanent model, bound only explicitly by an
   administrator; the Console nginx `/api/v1/console/` proxy (#638/#660)
   stays transport-only, with capability authorization entirely at AF.
