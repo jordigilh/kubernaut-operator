@@ -58,6 +58,13 @@ import (
 // MCP, #664), and approval reads stay with the human/approver bundles
 // (#665 resolution, DD-278 separation of duties).
 var _ = Describe("Issue #636: console direct-action RBAC audit", func() {
+	// #699 (kubernaut#2751): names that are simultaneously console read
+	// capabilities and pre-existing documented MCP tool names on the same
+	// kubernaut.ai/tools resource. Shared by the bundle-separation check
+	// and its drift guard below, so the exemption set cannot diverge from
+	// the guarded set.
+	dualUseConsoleCapabilityNames := []string{"kubernaut_list_workflows"}
+
 	consoleCapabilities := []string{
 		"kubernaut_read_policy_scope",
 		"kubernaut_list_managed_resources",
@@ -208,13 +215,16 @@ var _ = Describe("Issue #636: console direct-action RBAC audit", func() {
 			// only that name is exempt from the separation check; every
 			// other console read capability stays bundle-exclusive to
 			// console-reader.
-			dualUseNames := map[string]bool{"kubernaut_list_workflows": true}
+			exempted := make(map[string]bool, len(dualUseConsoleCapabilityNames))
+			for _, name := range dualUseConsoleCapabilityNames {
+				exempted[name] = true
+			}
 			for _, bundle := range documentedBundles() {
 				// Per-name negation: NotTo(ContainElements(list)) would only
 				// fail on a bundle leaking ALL capabilities, silently passing
 				// a single-capability leak.
 				for _, capability := range consoleCapabilities {
-					if dualUseNames[capability] {
+					if exempted[capability] {
 						continue
 					}
 					Expect(bundle.Rules[0].ResourceNames).NotTo(ContainElement(capability),
@@ -231,12 +241,13 @@ var _ = Describe("Issue #636: console direct-action RBAC audit", func() {
 			// check; an upstream rename that removes the tool from every
 			// bundle makes the exemption dead and fails here, restoring the
 			// unconditional separation guarantee at the next touch.
-			dualUseNames := []string{"kubernaut_list_workflows"}
+			// Shares dualUseConsoleCapabilityNames with the separation check
+			// above, so the exemption set cannot diverge from this guard.
 			capabilitySet := make(map[string]bool, len(consoleCapabilities))
 			for _, capability := range consoleCapabilities {
 				capabilitySet[capability] = true
 			}
-			for _, name := range dualUseNames {
+			for _, name := range dualUseConsoleCapabilityNames {
 				Expect(capabilitySet[name]).To(BeTrue(),
 					"dual-use carve-out name %q must be a console read capability", name)
 				documentedSomewhere := false
