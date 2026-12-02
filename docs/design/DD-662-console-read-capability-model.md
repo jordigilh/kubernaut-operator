@@ -31,7 +31,7 @@ bind path below),
 ## Context & Problem
 
 DD-636 rendered the `console-reader` ClusterRole (the three AF console REST
-read capabilities) unbound, because two questions had no decided answer:
+read capabilities — five since #697) unbound, because two questions had no decided answer:
 
 1. Which persona(s) own the console read capabilities?
 2. Does the operator-managed Console proxy `GET /api/v1/console/*`, and if
@@ -42,14 +42,13 @@ A #662 spike verified the upstream facts before deciding:
 - The three capability names (`kubernaut_read_policy_scope`,
   `kubernaut_list_managed_resources`, `kubernaut_get_managed_resource`)
   appear in exactly one non-test upstream source file
-  (five capability names since #697; the fleet pair lives in
-  `pkg/apifrontend/clusterread`)
   (`pkg/apifrontend/policyread/service.go`, capability constants consumed
   by its `authorize` path) plus upstream
   design/test-plan docs (DD-AF-018, DD-FLEET-017, the kubernaut#2584
   implementation plan, the #2661 test plan). No upstream persona
   definition, Helm values entry, ClusterRole, or E2E fixture binds them to
-  any persona or group.
+  any persona or group. (Five capability names since #697; the fleet pair
+  lives in `pkg/apifrontend/clusterread`.)
 - Upstream authorization is per user: AF runs a `use` SAR on
   `kubernaut.ai/tools` with the capability `resourceName` as the invoking
   user (plus user-scoped local target SARs; remote reads use AF's backend
