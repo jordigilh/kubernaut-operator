@@ -27,8 +27,9 @@ Kubernaut CRs, but:
 1. **Namespaced Roles in the CR's namespace (issue's recommendation) —
    rejected.** The #692 spike found the issue's "the SAR checks are
    unaffected" premise false. The console gate (`kubernaut.ai/console`
-   `use`, resource `console`, no name — DD-636 inventory row 1), the three
-   `kubernaut.ai/tools` capability SARs and the default unfiltered
+   `use`, resource `console`, no name — DD-636 inventory row 1), the
+   `kubernaut.ai/tools` capability SARs (three at #692 time; five since
+   #697) and the default unfiltered
    inventory list SAR are all **cluster-scoped**. Kubernetes RBAC honors a
    namespaced `Role` grant only for requests/SARs carrying a matching
    namespace, so a RoleBinding on a namespaced Role can never satisfy them:
