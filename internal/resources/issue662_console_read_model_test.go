@@ -75,7 +75,7 @@ var _ = Describe("Issue #662: console read capability model (DD-662)", func() {
 	})
 
 	Describe("the rendered role stays the permanent coarse model", func() {
-		It("keeps exactly one console-reader rule with the five capabilities and no widening verbs", func() {
+		It("keeps exactly one console-reader rule with the seven capabilities and no widening verbs", func() {
 			kn := testKubernautWithAF()
 			role := ConsoleReaderClusterRole(kn)
 			Expect(role).NotTo(BeNil())
@@ -91,6 +91,10 @@ var _ = Describe("Issue #662: console read capability model (DD-662)", func() {
 				// #697 (kubernaut#2750/#2753): fleet-registry cluster reads.
 				"kubernaut_list_fleet_clusters",
 				"kubernaut_get_fleet_cluster",
+				// #699 (kubernaut#2751/#2752): workflow-catalog reads for
+				// the Console Workflows screen.
+				"kubernaut_list_workflows",
+				"kubernaut_get_workflow",
 			))
 		})
 	})

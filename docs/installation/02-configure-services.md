@@ -911,11 +911,13 @@ in human/approver bundles only, never in the automated
 
 **Console policy/inventory reads need a separate role — permanently.** The
 operator renders `console-reader` (cluster-scoped), granting only the
-five AF console read capabilities (`kubernaut_read_policy_scope`,
+seven AF console read capabilities (`kubernaut_read_policy_scope`,
 `kubernaut_list_managed_resources`, `kubernaut_get_managed_resource`,
 `kubernaut_list_fleet_clusters`, `kubernaut_get_fleet_cluster` — the last
 two gate the Console Clusters screen's fleet-registry reads,
-kubernaut#2750/#2753). Per
+kubernaut#2750/#2753 — and `kubernaut_list_workflows` /
+`kubernaut_get_workflow`, which gate the Console Workflows screen's
+workflow-catalog reads, kubernaut#2751/#2752). Per
 [DD-662](../design/DD-662-console-read-capability-model.md) this is the
 permanent model, not a placeholder: **no documented bundle implies it and
 login never grants console reads**. Under the roles-only model, the only

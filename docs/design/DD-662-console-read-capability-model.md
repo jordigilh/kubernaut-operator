@@ -31,7 +31,7 @@ bind path below),
 ## Context & Problem
 
 DD-636 rendered the `console-reader` ClusterRole (the three AF console REST
-read capabilities — five since #697) unbound, because two questions had no decided answer:
+read capabilities — five since #697, seven since #699) unbound, because two questions had no decided answer:
 
 1. Which persona(s) own the console read capabilities?
 2. Does the operator-managed Console proxy `GET /api/v1/console/*`, and if
@@ -107,9 +107,14 @@ Rejected alternatives (with reasons):
 ## Operator Contract (pinned by tests)
 
 - `ConsoleReaderClusterRole` renders exactly one rule: `use` on
-  `kubernaut.ai/tools` with the ~~three~~ five capability names (amended
-  2026-12-02 by #697, kubernaut#2750/DD-AF-020: adds
-  `kubernaut_list_fleet_clusters` / `kubernaut_get_fleet_cluster`) — no
+  `kubernaut.ai/tools` with the ~~three~~ ~~five~~ seven capability names
+  (amended 2026-12-02 by #697, kubernaut#2750/DD-AF-020: adds
+  `kubernaut_list_fleet_clusters` / `kubernaut_get_fleet_cluster`; and by
+  #699, kubernaut#2751/#2752: adds `kubernaut_list_workflows` /
+  `kubernaut_get_workflow` for the Console Workflows screen. Note:
+  `kubernaut_list_workflows` is dual-use upstream — it is also the
+  pre-existing agent-session-scoped MCP workflow-catalog tool name on the
+  same resource, so a grant of that name authorizes both transports) — no
   splitting, no verb widening without a new DD
   (`issue662_console_read_model_test.go`).
 - No operator-rendered ClusterRoleBinding — persona path, custom path, or

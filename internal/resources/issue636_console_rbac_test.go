@@ -42,7 +42,9 @@ import (
 //     (kubernaut_read_policy_scope, kubernaut_list_managed_resources,
 //     kubernaut_get_managed_resource, kubernaut#2584 / DD-AF-018; extended
 //     by #697 with kubernaut_list_fleet_clusters /
-//     kubernaut_get_fleet_cluster, kubernaut#2750 / DD-AF-020) are the same
+//     kubernaut_get_fleet_cluster, kubernaut#2750 / DD-AF-020, and by #699
+//     with kubernaut_list_workflows / kubernaut_get_workflow,
+//     kubernaut#2751 / DD-AF-020) are the same
 //     kubernaut.ai/tools resource with a capability resourceName and are
 //     granted to no built-in persona; the dedicated console-reader role makes
 //     them bindable without inventing a persona mapping.
@@ -64,6 +66,10 @@ var _ = Describe("Issue #636: console direct-action RBAC audit", func() {
 		// (kubernaut#2750/#2753, DD-AF-020) — Clusters screen reads.
 		"kubernaut_list_fleet_clusters",
 		"kubernaut_get_fleet_cluster",
+		// #699: Console workflow-catalog read contract
+		// (kubernaut#2751/#2752, DD-AF-020) — Workflows screen reads.
+		"kubernaut_list_workflows",
+		"kubernaut_get_workflow",
 	}
 
 	findRole := func(roles []*rbacv1.ClusterRole, suffix string) *rbacv1.ClusterRole {
@@ -194,11 +200,23 @@ var _ = Describe("Issue #636: console direct-action RBAC audit", func() {
 		})
 
 		It("never grants a console REST read capability to a documented bundle", func() {
+			// #699 (kubernaut#2751): kubernaut_list_workflows is dual-use
+			// upstream — the console workflow-catalog capability shares its
+			// name with the pre-existing agent-session-scoped MCP
+			// workflow-catalog tool on the same kubernaut.ai/tools
+			// resource. Bundles may legitimately document the MCP tool, so
+			// only that name is exempt from the separation check; every
+			// other console read capability stays bundle-exclusive to
+			// console-reader.
+			dualUseNames := map[string]bool{"kubernaut_list_workflows": true}
 			for _, bundle := range documentedBundles() {
 				// Per-name negation: NotTo(ContainElements(list)) would only
 				// fail on a bundle leaking ALL capabilities, silently passing
 				// a single-capability leak.
 				for _, capability := range consoleCapabilities {
+					if dualUseNames[capability] {
+						continue
+					}
 					Expect(bundle.Rules[0].ResourceNames).NotTo(ContainElement(capability),
 						"bundle %q must not implicitly grant console reads; use the console-reader role",
 						bundle.Name)
@@ -335,7 +353,13 @@ var _ = Describe("Issue #636: console direct-action RBAC audit", func() {
 			By("denying tool actions the role was not built for")
 			Expect(ruleAllows(rules, kubernautAPIGroup, "tools", "kubernaut_approve", "use")).To(BeFalse())
 			Expect(ruleAllows(rules, kubernautAPIGroup, "tools", "kubernaut_remediate", "use")).To(BeFalse())
-			Expect(ruleAllows(rules, kubernautAPIGroup, "tools", "kubernaut_list_workflows", "use")).To(BeFalse())
+			// #699: kubernaut_list_workflows is no longer a valid deny
+			// example — upstream reused it as the console workflow-catalog
+			// capability name (kubernaut#2751), so the role now carries it
+			// by design. The deny check uses the other workflow-catalog MCP
+			// tool names, which stay outside the capability set.
+			Expect(ruleAllows(rules, kubernautAPIGroup, "tools", "kubernaut_discover_workflows", "use")).To(BeFalse())
+			Expect(ruleAllows(rules, kubernautAPIGroup, "tools", "kubernaut_select_workflow", "use")).To(BeFalse())
 
 			By("denying the console gate and non-use verbs")
 			Expect(ruleAllows(rules, kubernautAPIGroup, "console", "", "use")).To(BeFalse())

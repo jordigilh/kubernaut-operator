@@ -12,7 +12,12 @@ RoleBindings in the configured Kubernaut controller namespace (`kn.Namespace`):
 | `workflowexecution-controller` | `remediationworkflows` | `list` |
 | `aianalysis-controller` | `remediationworkflows` | `list` |
 | `remediationorchestrator-controller` | `remediationworkflows` | `get`, `list` |
-| `apifrontend` | `remediationworkflows` | `get`, `list` when APIFrontend is enabled |
+| `apifrontend` | `remediationworkflows`, `actiontypes` | `get`, `list` when APIFrontend is enabled |
+
+The `actiontypes` read on the `apifrontend` grant was added by #699
+(kubernaut#2751/#2752): AF's console workflow-catalog projection resolves
+action-type descriptions by reading the `ActionType` CRD; without the grant
+production AF serves description-less action types with a logged degradation.
 
 The workflow-execution namespace is not used for this catalog access.
 

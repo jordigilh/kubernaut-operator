@@ -3866,6 +3866,9 @@ var _ = Describe("Kubernaut Lifecycle", func() {
 				// #697 (kubernaut#2750/#2753): fleet-registry cluster reads.
 				"kubernaut_list_fleet_clusters",
 				"kubernaut_get_fleet_cluster",
+				// #699 (kubernaut#2751/#2752): workflow-catalog reads.
+				"kubernaut_list_workflows",
+				"kubernaut_get_workflow",
 			))
 
 			By("never binding the capability role implicitly (login grants no action)")
