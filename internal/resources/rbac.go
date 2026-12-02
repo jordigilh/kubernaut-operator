@@ -850,6 +850,16 @@ func ConsoleReaderClusterRole(kn *kubernautv1alpha2.Kubernaut) *rbacv1.ClusterRo
 				"kubernaut_read_policy_scope",
 				"kubernaut_list_managed_resources",
 				"kubernaut_get_managed_resource",
+				// #697: scoped fleet-registry Console cluster read contract
+				// (kubernaut#2750/#2753, BR-API-021, DD-AF-020) for the
+				// Console Clusters screen. Identity + classification
+				// projection over the AF-owned FleetClusterRegistry; no
+				// user-side local-target reads, so console-inventory-reader
+				// is unaffected. kubernaut_get_audit_trail (#2749) is
+				// intentionally persona-only (l3-audit bundle, AC-6) and
+				// stays out of this coarse role.
+				"kubernaut_list_fleet_clusters",
+				"kubernaut_get_fleet_cluster",
 			},
 			Verbs: []string{"use"},
 		}},

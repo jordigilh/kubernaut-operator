@@ -3863,6 +3863,9 @@ var _ = Describe("Kubernaut Lifecycle", func() {
 				"kubernaut_read_policy_scope",
 				"kubernaut_list_managed_resources",
 				"kubernaut_get_managed_resource",
+				// #697 (kubernaut#2750/#2753): fleet-registry cluster reads.
+				"kubernaut_list_fleet_clusters",
+				"kubernaut_get_fleet_cluster",
 			))
 
 			By("never binding the capability role implicitly (login grants no action)")
