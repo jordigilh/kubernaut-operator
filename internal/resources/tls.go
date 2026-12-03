@@ -368,7 +368,13 @@ func AuthWebhookCABundleOverlap(previous, bundle []byte) []byte {
 	if _, err := parseCertificates(previous); err != nil {
 		return append([]byte(nil), bundle...)
 	}
-	return append(append([]byte(nil), bundle...), previous...)
+	overlap := append([]byte(nil), bundle...)
+	// A newline must separate the generations: concatenated PEM boundaries
+	// without one are not reliably parseable.
+	if len(overlap) > 0 && overlap[len(overlap)-1] != '\n' {
+		overlap = append(overlap, '\n')
+	}
+	return append(overlap, previous...)
 }
 
 // AuthWebhookTrustedCABundle returns the AuthWebhook CA chain from the Secret

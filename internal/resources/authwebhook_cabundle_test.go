@@ -191,6 +191,20 @@ var _ = Describe("AuthWebhook trusted CA bundle", func() {
 		Expect(bundle).To(Equal(rootPEM))
 	})
 
+	It("UT-TLS-2759-107 BR-TLS-2759: separates the overlapped generations with a newline even when the new bundle lacks one", func() {
+		secret, caPEM := authWebhookBundleFixture()
+		previousBundle, err := AuthWebhookCABundle(secret)
+		Expect(err).NotTo(HaveOccurred())
+		newBundle := caPEM[:len(caPEM)-1] // strip the trailing newline
+
+		overlap := AuthWebhookCABundleOverlap(previousBundle, newBundle)
+		Expect(overlap).To(HavePrefix(string(newBundle)))
+		Expect(overlap).To(HaveSuffix(string(previousBundle)))
+		Expect(string(overlap[len(newBundle) : len(newBundle)+1])).To(Equal("\n"))
+		_, err = parseCertificates(overlap)
+		Expect(err).NotTo(HaveOccurred())
+	})
+
 	It("UT-TLS-2759-104 BR-TLS-2759: rejects a nil secret", func() {
 		_, err := AuthWebhookTrustedCABundle(nil)
 		Expect(err).To(HaveOccurred())

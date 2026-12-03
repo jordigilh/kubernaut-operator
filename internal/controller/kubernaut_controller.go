@@ -4196,8 +4196,14 @@ func refreshMutatingWebhookCABundles(webhooks []admissionregistrationv1.Mutating
 			managed = append(managed, webhooks[index].Name)
 			continue
 		}
-		if !isManagedAuthWebhookCABundleEntry(webhooks[index].Name, managedNames) ||
-			bytes.Contains(current, bundle) {
+		entryManaged := isManagedAuthWebhookCABundleEntry(webhooks[index].Name, managedNames)
+		if entryManaged && bytes.Contains(current, bundle) {
+			// Already current: retain ownership so later rotations keep
+			// updating this entry.
+			managed = append(managed, webhooks[index].Name)
+			continue
+		}
+		if !entryManaged {
 			continue
 		}
 		webhooks[index].ClientConfig.CABundle = resources.AuthWebhookCABundleOverlap(current, bundle)
@@ -4220,8 +4226,14 @@ func refreshValidatingWebhookCABundles(webhooks []admissionregistrationv1.Valida
 			managed = append(managed, webhooks[index].Name)
 			continue
 		}
-		if !isManagedAuthWebhookCABundleEntry(webhooks[index].Name, managedNames) ||
-			bytes.Contains(current, bundle) {
+		entryManaged := isManagedAuthWebhookCABundleEntry(webhooks[index].Name, managedNames)
+		if entryManaged && bytes.Contains(current, bundle) {
+			// Already current: retain ownership so later rotations keep
+			// updating this entry.
+			managed = append(managed, webhooks[index].Name)
+			continue
+		}
+		if !entryManaged {
 			continue
 		}
 		webhooks[index].ClientConfig.CABundle = resources.AuthWebhookCABundleOverlap(current, bundle)

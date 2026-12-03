@@ -134,7 +134,11 @@ var _ = Describe("AuthWebhook webhook caBundle bootstrap convergence", Label("un
 		foreignBundle := []byte("cainjector-owned-bundle")
 		mutating.Webhooks[0].ClientConfig.CABundle = foreignBundle
 		Expect(r.Update(ctx, mutating)).To(Succeed())
-		Expect(r.Create(ctx, resources.ValidatingWebhookConfigurationWithCertManagerInjection(kn))).To(Succeed())
+		validating := resources.ValidatingWebhookConfigurationWithCertManagerInjection(kn)
+		Expect(r.Create(ctx, validating)).To(Succeed())
+		// The same foreign ownership applies to the validating configuration.
+		validating.Webhooks[0].ClientConfig.CABundle = foreignBundle
+		Expect(r.Update(ctx, validating)).To(Succeed())
 
 		Expect(r.validateTLSWebhookReadiness(ctx, kn, material)).To(Succeed())
 
@@ -144,6 +148,12 @@ var _ = Describe("AuthWebhook webhook caBundle bootstrap convergence", Label("un
 		Expect(live.Webhooks[0].ClientConfig.CABundle).To(Equal(foreignBundle))
 		for index := 1; index < len(live.Webhooks); index++ {
 			Expect(live.Webhooks[index].ClientConfig.CABundle).To(Equal(expected))
+		}
+		liveValidating := &admissionv1.ValidatingWebhookConfiguration{}
+		Expect(r.Get(ctx, client.ObjectKey{Name: kn.Namespace + "-authwebhook-validating"}, liveValidating)).To(Succeed())
+		Expect(liveValidating.Webhooks[0].ClientConfig.CABundle).To(Equal(foreignBundle))
+		for index := 1; index < len(liveValidating.Webhooks); index++ {
+			Expect(liveValidating.Webhooks[index].ClientConfig.CABundle).To(Equal(expected))
 		}
 	})
 
@@ -482,6 +492,46 @@ var _ = Describe("AuthWebhook webhook caBundle bootstrap convergence", Label("un
 		Expect(r.Create(ctx, resources.MutatingWebhookConfigurationWithCertManagerInjection(kn))).To(Succeed())
 		Expect(r.validateWebhookCABundles(ctx, kn)).To(MatchError(ContainSubstring(
 			"AuthWebhook MutatingWebhookConfiguration CA bundle is not ready")))
+	})
+
+	It("UT-TLS-2759-015 BR-TLS-2759: retains already-current managed entries in the ownership set across converging passes", func() {
+		kn := certManagerLifecycleCR("Issuer")
+		r := businessUnitReconciler(kn, interceptor.Funcs{})
+		material, err := resources.ResolveTLSMaterial(kn)
+		Expect(err).NotTo(HaveOccurred())
+		secrets := authWebhookBootstrapSecrets(kn)
+		for _, secret := range secrets {
+			Expect(r.Create(ctx, secret)).To(Succeed())
+		}
+		Expect(r.Create(ctx, resources.MutatingWebhookConfigurationWithCertManagerInjection(kn))).To(Succeed())
+		Expect(r.Create(ctx, resources.ValidatingWebhookConfigurationWithCertManagerInjection(kn))).To(Succeed())
+		Expect(r.validateTLSWebhookReadiness(ctx, kn, material)).To(Succeed())
+
+		// A pass that converges only one managed entry (the others are
+		// already current) must not drop those others from the ownership set.
+		mutating := &admissionv1.MutatingWebhookConfiguration{}
+		Expect(r.Get(ctx, client.ObjectKey{Name: kn.Namespace + "-authwebhook-mutating"}, mutating)).To(Succeed())
+		mutating.Webhooks[1].ClientConfig.CABundle = []byte("stale-garbage")
+		Expect(r.Update(ctx, mutating)).To(Succeed())
+		Expect(r.validateTLSWebhookReadiness(ctx, kn, material)).To(Succeed())
+
+		// The next rotation must still update every managed entry.
+		rotated := authWebhookBootstrapSecrets(kn)
+		rotatedSecret := authWebhookBootstrapSecret(rotated)
+		live := &corev1.Secret{}
+		Expect(r.Get(ctx, client.ObjectKeyFromObject(rotatedSecret), live)).To(Succeed())
+		live.Data = rotatedSecret.Data
+		Expect(r.Update(ctx, live)).To(Succeed())
+
+		Expect(r.validateTLSWebhookReadiness(ctx, kn, material)).To(Succeed())
+
+		expected := rotatedSecret.Data["ca.crt"]
+		converged := &admissionv1.MutatingWebhookConfiguration{}
+		Expect(r.Get(ctx, client.ObjectKey{Name: kn.Namespace + "-authwebhook-mutating"}, converged)).To(Succeed())
+		for index := range converged.Webhooks {
+			Expect(converged.Webhooks[index].ClientConfig.CABundle).To(HavePrefix(string(expected)),
+				"already-current managed entries must stay in the ownership set")
+		}
 	})
 
 	It("UT-TLS-2759-009 BR-TLS-2759: never claims entries a foreign writer owned, and converges its own managed entries whose material was replaced", func() {
