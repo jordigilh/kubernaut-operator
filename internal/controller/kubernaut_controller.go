@@ -4157,15 +4157,14 @@ func (r *KubernautReconciler) authWebhookBootstrapBundle(
 	return bundle, secretName, nil
 }
 
+// recordWebhookCABundleBootstrap logs and events one configuration's
+// successful convergence. Callers only invoke it with a positive entry count.
 func (r *KubernautReconciler) recordWebhookCABundleBootstrap(
 	ctx context.Context,
 	kn *kubernautv1alpha2.Kubernaut,
 	secretName string,
 	bootstrapped int,
 ) {
-	if bootstrapped == 0 {
-		return
-	}
 	logf.FromContext(ctx).Info("converged AuthWebhook webhook caBundle entries from secret",
 		"secret", secretName, "entries", bootstrapped,
 		"generation", kn.Generation, "resourceVersion", kn.ResourceVersion)

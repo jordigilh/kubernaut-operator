@@ -45,6 +45,8 @@ import (
 	"github.com/jordigilh/kubernaut-operator/internal/resources"
 )
 
+const authWebhookTLSSecretName = "authwebhook-tls"
+
 func authWebhookBootstrapSecrets(kn *kubernautv1alpha2.Kubernaut) []*corev1.Secret {
 	secrets, err := testRuntimeTLSSecrets(kn, nil, time.Now().Add(-time.Hour))
 	ExpectWithOffset(1, err).NotTo(HaveOccurred())
@@ -53,7 +55,7 @@ func authWebhookBootstrapSecrets(kn *kubernautv1alpha2.Kubernaut) []*corev1.Secr
 
 func authWebhookBootstrapSecret(secrets []*corev1.Secret) *corev1.Secret {
 	for _, secret := range secrets {
-		if secret.Name == "authwebhook-tls" {
+		if secret.Name == authWebhookTLSSecretName {
 			return secret
 		}
 	}
@@ -361,6 +363,127 @@ var _ = Describe("AuthWebhook webhook caBundle bootstrap convergence", Label("un
 		}
 	})
 
+	It("UT-TLS-2759-011 BR-TLS-2759: fails closed in manual TLS mode when the AuthWebhook secret has no ca.crt", func() {
+		kn := newMinimalCR()
+		kn.Spec.TLS = kubernautv1alpha2.TLSConfigSpec{Mode: kubernautv1alpha2.TLSModeManual,
+			Manual: &kubernautv1alpha2.ManualTLSConfig{
+				InternalCASecretName:  "kubernaut-internal-ca",
+				ServiceTLSSecretNames: testServiceTLSSecretNames(),
+			}}
+		r := businessUnitReconciler(kn, interceptor.Funcs{})
+		material, err := resources.ResolveTLSMaterial(kn)
+		Expect(err).NotTo(HaveOccurred())
+		secrets := authWebhookBootstrapSecrets(kn)
+		delete(authWebhookBootstrapSecret(secrets).Data, "ca.crt")
+		for _, secret := range secrets {
+			Expect(r.Create(ctx, secret)).To(Succeed())
+		}
+		Expect(r.Create(ctx, resources.MutatingWebhookConfiguration(kn))).To(Succeed())
+		Expect(r.Create(ctx, resources.ValidatingWebhookConfiguration(kn))).To(Succeed())
+
+		err = r.validateTLSWebhookReadiness(ctx, kn, material)
+		Expect(err).To(MatchError(ContainSubstring("ca.crt")))
+	})
+
+	It("UT-TLS-2759-012 BR-TLS-2759: tolerates absent configurations and surfaces bootstrap read and input faults", func() {
+		kn := certManagerLifecycleCR("Issuer")
+		material, err := resources.ResolveTLSMaterial(kn)
+		Expect(err).NotTo(HaveOccurred())
+		// Neither configuration exists: nothing to bootstrap, not an error.
+		r := businessUnitReconciler(kn, interceptor.Funcs{})
+		Expect(r.bootstrapWebhookCABundles(ctx, kn, material)).To(Succeed())
+		// Only the mutating configuration exists: still nothing to converge.
+		Expect(r.Create(ctx, resources.MutatingWebhookConfigurationWithCertManagerInjection(kn))).To(Succeed())
+		Expect(r.bootstrapWebhookCABundles(ctx, kn, material)).To(Succeed())
+		Expect(r.Create(ctx, resources.ValidatingWebhookConfigurationWithCertManagerInjection(kn))).To(Succeed())
+
+		// API read faults on either configuration surface with bootstrap context.
+		for _, kind := range []string{"*v1.MutatingWebhookConfiguration", "*v1.ValidatingWebhookConfiguration"} {
+			faulted := businessUnitReconciler(kn, interceptor.Funcs{Get: func(_ context.Context, api client.WithWatch,
+				key client.ObjectKey, object client.Object, options ...client.GetOption) error {
+				if fmt.Sprintf("%T", object) == kind {
+					return fmt.Errorf("read API denied")
+				}
+				return api.Get(ctx, key, object, options...)
+			}})
+			Expect(faulted.Create(ctx, resources.MutatingWebhookConfigurationWithCertManagerInjection(kn))).To(Succeed())
+			Expect(faulted.Create(ctx, resources.ValidatingWebhookConfigurationWithCertManagerInjection(kn))).To(Succeed())
+			Expect(faulted.bootstrapWebhookCABundles(ctx, kn, material)).To(MatchError(ContainSubstring("read API denied")))
+		}
+
+		// A material without an authwebhook secret mapping cannot bootstrap.
+		missingMapping := material
+		missingMapping.ServiceTLSSecretNames = map[string]string{}
+		for serviceKey, secretName := range material.ServiceTLSSecretNames {
+			if serviceKey != resources.TLSServiceAuthWebhook {
+				missingMapping.ServiceTLSSecretNames[serviceKey] = secretName
+			}
+		}
+		err = r.bootstrapWebhookCABundles(ctx, kn, missingMapping)
+		Expect(err).To(MatchError(ContainSubstring("authwebhook TLS secret name is not configured")))
+
+		// Secret read faults surface with bootstrap context.
+		secretFaulted := businessUnitReconciler(kn, interceptor.Funcs{Get: func(_ context.Context, api client.WithWatch,
+			key client.ObjectKey, object client.Object, options ...client.GetOption) error {
+			if _, ok := object.(*corev1.Secret); ok && key.Name == authWebhookTLSSecretName {
+				return fmt.Errorf("secret read denied")
+			}
+			return api.Get(ctx, key, object, options...)
+		}})
+		Expect(secretFaulted.Create(ctx, resources.MutatingWebhookConfigurationWithCertManagerInjection(kn))).To(Succeed())
+		Expect(secretFaulted.Create(ctx, resources.ValidatingWebhookConfigurationWithCertManagerInjection(kn))).To(Succeed())
+		Expect(secretFaulted.bootstrapWebhookCABundles(ctx, kn, material)).To(MatchError(ContainSubstring("secret read denied")))
+	})
+
+	It("UT-TLS-2759-013 BR-TLS-2759: stamps the revision on configurations without annotations and surfaces the mutating update fault", func() {
+		kn := certManagerLifecycleCR("Issuer")
+		material, err := resources.ResolveTLSMaterial(kn)
+		Expect(err).NotTo(HaveOccurred())
+		secrets := authWebhookBootstrapSecrets(kn)
+		denied := false
+		r := businessUnitReconciler(kn, interceptor.Funcs{Update: func(ctx context.Context, api client.WithWatch,
+			object client.Object, options ...client.UpdateOption) error {
+			// Deny only the bootstrap's own mutating write (entries already
+			// filled in-memory), not the ensure path's empty-bundle update,
+			// and only once: the retry must converge.
+			config, ok := object.(*admissionv1.MutatingWebhookConfiguration)
+			if ok && !denied && len(config.Webhooks) > 0 && len(config.Webhooks[0].ClientConfig.CABundle) > 0 {
+				denied = true
+				return fmt.Errorf("mutating update denied")
+			}
+			return api.Update(ctx, object, options...)
+		}})
+		for _, secret := range secrets {
+			Expect(r.Create(ctx, secret)).To(Succeed())
+		}
+		// Configurations without any annotation map still receive the stamp.
+		mutating := resources.MutatingWebhookConfigurationWithCertManagerInjection(kn)
+		mutating.Annotations = nil
+		Expect(r.Create(ctx, mutating)).To(Succeed())
+		Expect(r.Create(ctx, resources.ValidatingWebhookConfigurationWithCertManagerInjection(kn))).To(Succeed())
+
+		err = r.bootstrapWebhookCABundles(ctx, kn, material)
+		Expect(err).To(MatchError(ContainSubstring("mutating update denied")))
+		Expect(err).To(MatchError(ContainSubstring("bootstrapping AuthWebhook MutatingWebhookConfiguration CA bundle")))
+
+		Expect(r.bootstrapWebhookCABundles(ctx, kn, material)).To(Succeed())
+		live := &admissionv1.MutatingWebhookConfiguration{}
+		Expect(r.Get(ctx, client.ObjectKey{Name: kn.Namespace + "-authwebhook-mutating"}, live)).To(Succeed())
+		expected := authWebhookBootstrapSecret(secrets).Data["ca.crt"]
+		for index := range live.Webhooks {
+			Expect(live.Webhooks[index].ClientConfig.CABundle).To(Equal(expected))
+		}
+		Expect(live.Annotations).To(HaveKey(resources.AnnotationAuthWebhookCABundleRevision))
+	})
+
+	It("UT-TLS-2759-014 BR-TLS-2759: reports the mutating configuration as not ready before the validating one", func() {
+		kn := certManagerLifecycleCR("Issuer")
+		r := businessUnitReconciler(kn, interceptor.Funcs{})
+		Expect(r.Create(ctx, resources.MutatingWebhookConfigurationWithCertManagerInjection(kn))).To(Succeed())
+		Expect(r.validateWebhookCABundles(ctx, kn)).To(MatchError(ContainSubstring(
+			"AuthWebhook MutatingWebhookConfiguration CA bundle is not ready")))
+	})
+
 	It("UT-TLS-2759-009 BR-TLS-2759: keeps a foreign bundle untouched during rotation of operator-written entries", func() {
 		kn := certManagerLifecycleCR("Issuer")
 		r := businessUnitReconciler(kn, interceptor.Funcs{})
@@ -461,7 +584,7 @@ var _ = Describe("AuthWebhook caBundle bootstrap wiring", Label("integration"), 
 		secrets[0].Data[corev1.TLSCertKey] = append([]byte(nil), secrets[0].Data["ca.crt"]...)
 		var expected []byte
 		for _, secret := range secrets {
-			if secret.Name == "authwebhook-tls" {
+			if secret.Name == authWebhookTLSSecretName {
 				expected = secret.Data["ca.crt"]
 			}
 			secret.Labels, secret.OwnerReferences = map[string]string{"external-issuer": "true"}, nil
