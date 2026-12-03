@@ -116,9 +116,7 @@ var _ = Describe("AuthWebhook webhook caBundle bootstrap convergence", Label("un
 		}
 		// The convergence must be observable for support and forensics in the
 		// mode the original kubernaut#2759 deadlock targeted.
-		Eventually(func() string {
-			return (<-r.Recorder.(*events.FakeRecorder).Events)
-		}).Should(ContainSubstring(ReasonTLSWebhookCABundleBootstrapped))
+		Eventually(r.Recorder.(*events.FakeRecorder).Events).Should(Receive(ContainSubstring(ReasonTLSWebhookCABundleBootstrapped)))
 	})
 
 	It("UT-TLS-2759-002 BR-TLS-2759: never overwrites non-empty caBundles owned by cainjector or an administrator", func() {
@@ -177,6 +175,7 @@ var _ = Describe("AuthWebhook webhook caBundle bootstrap convergence", Label("un
 		}
 		Expect(mutating.Annotations).To(HaveKeyWithValue(resources.AnnotationAuthWebhookCABundleRevision,
 			resources.CABundleRevision(expected)))
+		Expect(mutating.Annotations).To(HaveKey(resources.AnnotationAuthWebhookCABundleEntries))
 		validating := &admissionv1.ValidatingWebhookConfiguration{}
 		Expect(r.Get(ctx, client.ObjectKey{Name: kn.Namespace + "-authwebhook-validating"}, validating)).To(Succeed())
 		Expect(validating.Webhooks).To(HaveLen(4))
@@ -184,9 +183,7 @@ var _ = Describe("AuthWebhook webhook caBundle bootstrap convergence", Label("un
 			Expect(validating.Webhooks[index].ClientConfig.CABundle).To(Equal(expected))
 		}
 		// The convergence must be observable for support and forensics.
-		Eventually(func() string {
-			return (<-r.Recorder.(*events.FakeRecorder).Events)
-		}).Should(ContainSubstring(ReasonTLSWebhookCABundleBootstrapped))
+		Eventually(r.Recorder.(*events.FakeRecorder).Events).Should(Receive(ContainSubstring(ReasonTLSWebhookCABundleBootstrapped)))
 	})
 
 	It("UT-TLS-2759-004 BR-TLS-2759: refuses to bootstrap webhook configurations outside the ownership contract", func() {
@@ -290,6 +287,7 @@ var _ = Describe("AuthWebhook webhook caBundle bootstrap convergence", Label("un
 		Expect(r.Create(ctx, resources.MutatingWebhookConfigurationWithCertManagerInjection(kn))).To(Succeed())
 		Expect(r.Create(ctx, resources.ValidatingWebhookConfigurationWithCertManagerInjection(kn))).To(Succeed())
 		Expect(r.validateTLSWebhookReadiness(ctx, kn, material)).To(Succeed())
+		previous := authWebhookBootstrapSecret(secrets).Data["ca.crt"]
 
 		// The converged state has no external writer, so the operator is the
 		// rotation owner: a rotated authwebhook-tls must be followed.
@@ -306,14 +304,18 @@ var _ = Describe("AuthWebhook webhook caBundle bootstrap convergence", Label("un
 		mutating := &admissionv1.MutatingWebhookConfiguration{}
 		Expect(r.Get(ctx, client.ObjectKey{Name: kn.Namespace + "-authwebhook-mutating"}, mutating)).To(Succeed())
 		for index := range mutating.Webhooks {
-			Expect(mutating.Webhooks[index].ClientConfig.CABundle).To(Equal(expected))
+			// Dual-CA overlap: the new generation leads and the previous one
+			// stays trusted while pods restart onto the new certificate.
+			Expect(mutating.Webhooks[index].ClientConfig.CABundle).To(HavePrefix(string(expected)))
+			Expect(mutating.Webhooks[index].ClientConfig.CABundle).To(ContainSubstring(string(previous)))
 		}
 		Expect(mutating.Annotations).To(HaveKeyWithValue(resources.AnnotationAuthWebhookCABundleRevision,
 			resources.CABundleRevision(expected)))
 		validating := &admissionv1.ValidatingWebhookConfiguration{}
 		Expect(r.Get(ctx, client.ObjectKey{Name: kn.Namespace + "-authwebhook-validating"}, validating)).To(Succeed())
 		for index := range validating.Webhooks {
-			Expect(validating.Webhooks[index].ClientConfig.CABundle).To(Equal(expected))
+			Expect(validating.Webhooks[index].ClientConfig.CABundle).To(HavePrefix(string(expected)))
+			Expect(validating.Webhooks[index].ClientConfig.CABundle).To(ContainSubstring(string(previous)))
 		}
 	})
 
@@ -350,9 +352,7 @@ var _ = Describe("AuthWebhook webhook caBundle bootstrap convergence", Label("un
 		for index := range mutating.Webhooks {
 			Expect(mutating.Webhooks[index].ClientConfig.CABundle).To(Equal(expected))
 		}
-		Eventually(func() string {
-			return (<-r.Recorder.(*events.FakeRecorder).Events)
-		}).Should(ContainSubstring(ReasonTLSWebhookCABundleBootstrapped))
+		Eventually(r.Recorder.(*events.FakeRecorder).Events).Should(Receive(ContainSubstring(ReasonTLSWebhookCABundleBootstrapped)))
 
 		// A later reconcile without the fault converges the validating half.
 		Expect(r.validateTLSWebhookReadiness(ctx, kn, material)).To(Succeed())
@@ -484,7 +484,7 @@ var _ = Describe("AuthWebhook webhook caBundle bootstrap convergence", Label("un
 			"AuthWebhook MutatingWebhookConfiguration CA bundle is not ready")))
 	})
 
-	It("UT-TLS-2759-009 BR-TLS-2759: keeps a foreign bundle untouched during rotation of operator-written entries", func() {
+	It("UT-TLS-2759-009 BR-TLS-2759: never claims entries a foreign writer owned, and converges its own managed entries whose material was replaced", func() {
 		kn := certManagerLifecycleCR("Issuer")
 		r := businessUnitReconciler(kn, interceptor.Funcs{})
 		material, err := resources.ResolveTLSMaterial(kn)
@@ -493,7 +493,12 @@ var _ = Describe("AuthWebhook webhook caBundle bootstrap convergence", Label("un
 		for _, secret := range secrets {
 			Expect(r.Create(ctx, secret)).To(Succeed())
 		}
-		Expect(r.Create(ctx, resources.MutatingWebhookConfigurationWithCertManagerInjection(kn))).To(Succeed())
+		// An entry a foreign writer populated before the operator ever filled
+		// it: it never enters the managed set and is never claimed.
+		foreignBundle := []byte("cainjector-owned-bundle")
+		mutating := resources.MutatingWebhookConfigurationWithCertManagerInjection(kn)
+		mutating.Webhooks[0].ClientConfig.CABundle = foreignBundle
+		Expect(r.Create(ctx, mutating)).To(Succeed())
 		Expect(r.Create(ctx, resources.ValidatingWebhookConfigurationWithCertManagerInjection(kn))).To(Succeed())
 		Expect(r.validateTLSWebhookReadiness(ctx, kn, material)).To(Succeed())
 
@@ -503,22 +508,23 @@ var _ = Describe("AuthWebhook webhook caBundle bootstrap convergence", Label("un
 		Expect(r.Get(ctx, client.ObjectKeyFromObject(rotatedSecret), liveSecret)).To(Succeed())
 		liveSecret.Data = rotatedSecret.Data
 		Expect(r.Update(ctx, liveSecret)).To(Succeed())
-		// cainjector takes over one entry after the operator's bootstrap: the
-		// revision stamp must not give the operator authority over it.
-		foreignBundle := []byte("cainjector-owned-bundle")
-		mutating := &admissionv1.MutatingWebhookConfiguration{}
-		Expect(r.Get(ctx, client.ObjectKey{Name: kn.Namespace + "-authwebhook-mutating"}, mutating)).To(Succeed())
-		mutating.Webhooks[0].ClientConfig.CABundle = foreignBundle
-		Expect(r.Update(ctx, mutating)).To(Succeed())
+		// A managed entry whose bytes were replaced with unparseable material:
+		// the operator converges it back to the verified bundle instead of
+		// concatenating invalid PEM into the caBundle.
+		live := &admissionv1.MutatingWebhookConfiguration{}
+		Expect(r.Get(ctx, client.ObjectKey{Name: kn.Namespace + "-authwebhook-mutating"}, live)).To(Succeed())
+		live.Webhooks[1].ClientConfig.CABundle = []byte("stale-garbage")
+		Expect(r.Update(ctx, live)).To(Succeed())
 
 		Expect(r.validateTLSWebhookReadiness(ctx, kn, material)).To(Succeed())
 
 		expected := rotatedSecret.Data["ca.crt"]
-		live := &admissionv1.MutatingWebhookConfiguration{}
-		Expect(r.Get(ctx, client.ObjectKey{Name: kn.Namespace + "-authwebhook-mutating"}, live)).To(Succeed())
-		Expect(live.Webhooks[0].ClientConfig.CABundle).To(Equal(foreignBundle))
-		for index := 1; index < len(live.Webhooks); index++ {
-			Expect(live.Webhooks[index].ClientConfig.CABundle).To(Equal(expected))
+		converged := &admissionv1.MutatingWebhookConfiguration{}
+		Expect(r.Get(ctx, client.ObjectKey{Name: kn.Namespace + "-authwebhook-mutating"}, converged)).To(Succeed())
+		Expect(converged.Webhooks[0].ClientConfig.CABundle).To(Equal(foreignBundle), "foreign entries are never claimed")
+		Expect(converged.Webhooks[1].ClientConfig.CABundle).To(Equal(expected), "unparseable managed material is replaced, not concatenated")
+		for index := 2; index < len(converged.Webhooks); index++ {
+			Expect(converged.Webhooks[index].ClientConfig.CABundle).To(HavePrefix(string(expected)))
 		}
 	})
 })

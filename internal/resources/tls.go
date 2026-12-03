@@ -356,6 +356,21 @@ func secretName(secret *corev1.Secret) string {
 	return secret.Name
 }
 
+// AuthWebhookCABundleOverlap returns the rotation value for a
+// clientConfig.caBundle entry that currently holds the previous chain: the new
+// bundle first, followed by the previous chain when it parses as certificates.
+// Keeping both CA generations trusted lets the API server verify AuthWebhook
+// pods that still serve the old certificate while they restart onto the new
+// one (kubernaut#2759 rotation); unparseable previous material is dropped
+// rather than concatenated, because a malformed bundle would invalidate the
+// whole webhook configuration.
+func AuthWebhookCABundleOverlap(previous, bundle []byte) []byte {
+	if _, err := parseCertificates(previous); err != nil {
+		return append([]byte(nil), bundle...)
+	}
+	return append(append([]byte(nil), bundle...), previous...)
+}
+
 // AuthWebhookTrustedCABundle returns the AuthWebhook CA chain from the Secret
 // only after the Secret's serving certificate verifies against that chain. It
 // backs webhook clientConfig.caBundle bootstrap (kubernaut#2759): publishing a

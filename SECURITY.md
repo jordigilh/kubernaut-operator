@@ -62,11 +62,13 @@ resources for the AuthWebhook service. Key security properties:
   bootstraps and rotates the webhook `clientConfig.caBundle` itself from the
   `authwebhook-tls` Secret's own `ca.crt`, and only after verifying the
   serving certificate chains to that bundle (kubernaut#2759). Entries already
-  written by cert-manager cainjector or an administrator are never
-  overwritten; operator-written entries are stamped with
-  `kubernaut.ai/authwebhook-cabundle-revision` and follow Secret rotation.
-  Writes pass the operator's resource-ownership gate and emit a
-  `TLSWebhookCABundleBootstrapped` Event on the Kubernaut CR.
+  written by cert-manager cainjector or an administrator are never claimed;
+  operator-managed entries are recorded by webhook name in
+  `kubernaut.ai/authwebhook-cabundle-entries` and follow Secret rotation with
+  a dual-CA overlap, so the previous trust root stays valid while AuthWebhook
+  pods restart onto the new certificate. Writes pass the operator's
+  resource-ownership gate and emit a `TLSWebhookCABundleBootstrapped` Event on
+  the Kubernaut CR.
 
 ### RBAC
 

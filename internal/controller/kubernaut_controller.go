@@ -4051,15 +4051,18 @@ func (r *KubernautReconciler) validateTLSWebhookReadiness(
 // external writer (cert-manager cainjector or an administrator) has populated
 // the AuthWebhook webhook clientConfig.caBundle, the operator fills the empty
 // entries from the AuthWebhook Secret's own ca.crt so the phase machine can
-// progress instead of deadlocking on TLSReady=False. Entries the operator
-// previously wrote are stamped with a revision annotation and rotated when the
-// Secret's ca.crt changes, because in the converged state the operator is the
-// only writer. Entries without the annotation are never overwritten, so
-// cainjector or an administrator keeps rotation authority over them. The bundle
-// is published only after the serving certificate is verified to chain to it,
-// and every write goes through the resource ownership gate like the ensure
-// path. A NotFound configuration is tolerated because the ensure step ran
-// first; the subsequent validate re-read surfaces a genuine deletion.
+// progress instead of deadlocking on TLSReady=False. Filled entries are
+// recorded by webhook name in the managed-set annotation and rotated when the
+// Secret's ca.crt changes — in the converged state the operator is the only
+// writer, so it must also be the rotation owner. Rotation keeps the previous
+// CA generation trusted (dual-CA overlap) so pods still serving the old
+// certificate stay verifiable while they restart. Entries outside the managed
+// set are never touched, so cainjector or an administrator keeps rotation
+// authority over them. The bundle is published only after the serving
+// certificate is verified to chain to it, and every write goes through the
+// resource ownership gate like the ensure path. A NotFound configuration is
+// tolerated because the ensure step ran first; the subsequent validate re-read
+// surfaces a genuine deletion.
 func (r *KubernautReconciler) bootstrapWebhookCABundles(
 	ctx context.Context,
 	kn *kubernautv1alpha2.Kubernaut,
@@ -4069,10 +4072,10 @@ func (r *KubernautReconciler) bootstrapWebhookCABundles(
 	if err != nil || mutating == nil || validating == nil {
 		return err
 	}
-	mutatingRevision := mutating.Annotations[resources.AnnotationAuthWebhookCABundleRevision]
-	validatingRevision := validating.Annotations[resources.AnnotationAuthWebhookCABundleRevision]
+	mutatingManaged := mutating.Annotations[resources.AnnotationAuthWebhookCABundleEntries]
+	validatingManaged := validating.Annotations[resources.AnnotationAuthWebhookCABundleEntries]
 	if webhookCABundleReadyMutating(mutating.Webhooks) == nil && webhookCABundleReadyValidating(validating.Webhooks) == nil &&
-		mutatingRevision == "" && validatingRevision == "" {
+		mutatingManaged == "" && validatingManaged == "" {
 		return nil
 	}
 	// Defense in depth: the ensure path already ran the ownership gate, but the
@@ -4089,17 +4092,17 @@ func (r *KubernautReconciler) bootstrapWebhookCABundles(
 	revision := resources.CABundleRevision(bundle)
 	// Each configuration records its own convergence so a partial write
 	// failure still leaves the successful half observable.
-	changed := refreshMutatingWebhookCABundles(mutating.Webhooks, bundle, mutatingRevision)
+	changed, managed := refreshMutatingWebhookCABundles(mutating.Webhooks, bundle, mutatingManaged)
 	if changed > 0 {
-		stampAuthWebhookCABundleRevision(mutating, revision)
+		stampAuthWebhookCABundleOwnership(mutating, revision, managed)
 		if err := r.Update(ctx, mutating); err != nil {
 			return fmt.Errorf("bootstrapping AuthWebhook MutatingWebhookConfiguration CA bundle: %w", err)
 		}
 		r.recordWebhookCABundleBootstrap(ctx, kn, secretName, changed)
 	}
-	validatingChanged := refreshValidatingWebhookCABundles(validating.Webhooks, bundle, validatingRevision)
+	validatingChanged, validatingManaged := refreshValidatingWebhookCABundles(validating.Webhooks, bundle, validatingManaged)
 	if validatingChanged > 0 {
-		stampAuthWebhookCABundleRevision(validating, revision)
+		stampAuthWebhookCABundleOwnership(validating, revision, validatingManaged)
 		if err := r.Update(ctx, validating); err != nil {
 			return fmt.Errorf("bootstrapping AuthWebhook ValidatingWebhookConfiguration CA bundle: %w", err)
 		}
@@ -4175,50 +4178,80 @@ func (r *KubernautReconciler) recordWebhookCABundleBootstrap(
 }
 
 // refreshMutatingWebhookCABundles fills empty clientConfig.caBundle entries
-// with the trusted bundle and rotates entries the operator previously wrote
-// (identified by the recorded revision) when the bundle changed. Entries
-// without the operator revision keep their writer (cert-manager cainjector or
-// an administrator) as rotation owner. It returns how many entries changed.
-func refreshMutatingWebhookCABundles(webhooks []admissionregistrationv1.MutatingWebhook, bundle []byte, previousRevision string) int {
+// with the trusted bundle and rotates entries whose webhook names are recorded
+// in the operator's managed set when the bundle changed. The rotation value
+// keeps the previous CA generation trusted (AuthWebhookCABundleOverlap) so
+// pods still serving the old certificate stay verifiable while they restart.
+// Entries outside the managed set keep their writer (cert-manager cainjector
+// or an administrator) as rotation owner. It returns how many entries changed
+// and the managed webhook names after the pass.
+func refreshMutatingWebhookCABundles(webhooks []admissionregistrationv1.MutatingWebhook, bundle []byte, managedNames string) (int, string) {
 	changed := 0
-	next := resources.CABundleRevision(bundle)
+	managed := make([]string, 0, len(webhooks))
 	for index := range webhooks {
 		current := webhooks[index].ClientConfig.CABundle
-		currentRevision := resources.CABundleRevision(current)
-		if len(current) == 0 ||
-			(previousRevision != "" && currentRevision == previousRevision && currentRevision != next) {
+		if len(current) == 0 {
 			webhooks[index].ClientConfig.CABundle = append([]byte(nil), bundle...)
 			changed++
+			managed = append(managed, webhooks[index].Name)
+			continue
 		}
+		if !isManagedAuthWebhookCABundleEntry(webhooks[index].Name, managedNames) ||
+			bytes.Contains(current, bundle) {
+			continue
+		}
+		webhooks[index].ClientConfig.CABundle = resources.AuthWebhookCABundleOverlap(current, bundle)
+		changed++
+		managed = append(managed, webhooks[index].Name)
 	}
-	return changed
+	return changed, strings.Join(managed, ",")
 }
 
 // refreshValidatingWebhookCABundles is the ValidatingWebhookConfiguration twin
 // of refreshMutatingWebhookCABundles.
-func refreshValidatingWebhookCABundles(webhooks []admissionregistrationv1.ValidatingWebhook, bundle []byte, previousRevision string) int {
+func refreshValidatingWebhookCABundles(webhooks []admissionregistrationv1.ValidatingWebhook, bundle []byte, managedNames string) (int, string) {
 	changed := 0
-	next := resources.CABundleRevision(bundle)
+	managed := make([]string, 0, len(webhooks))
 	for index := range webhooks {
 		current := webhooks[index].ClientConfig.CABundle
-		currentRevision := resources.CABundleRevision(current)
-		if len(current) == 0 ||
-			(previousRevision != "" && currentRevision == previousRevision && currentRevision != next) {
+		if len(current) == 0 {
 			webhooks[index].ClientConfig.CABundle = append([]byte(nil), bundle...)
 			changed++
+			managed = append(managed, webhooks[index].Name)
+			continue
 		}
+		if !isManagedAuthWebhookCABundleEntry(webhooks[index].Name, managedNames) ||
+			bytes.Contains(current, bundle) {
+			continue
+		}
+		webhooks[index].ClientConfig.CABundle = resources.AuthWebhookCABundleOverlap(current, bundle)
+		changed++
+		managed = append(managed, webhooks[index].Name)
 	}
-	return changed
+	return changed, strings.Join(managed, ",")
 }
 
-// stampAuthWebhookCABundleRevision records the digest of the bundle the
-// operator just wrote so a later reconcile can rotate its own entries.
-func stampAuthWebhookCABundleRevision(config client.Object, revision string) {
+// isManagedAuthWebhookCABundleEntry reports whether a webhook name is recorded
+// in the operator's managed set for the configuration.
+func isManagedAuthWebhookCABundleEntry(name, managedNames string) bool {
+	for _, managed := range strings.Split(managedNames, ",") {
+		if managed == name {
+			return true
+		}
+	}
+	return false
+}
+
+// stampAuthWebhookCABundleOwnership records the published bundle generation
+// digest and the webhook names whose entries the operator now manages, so a
+// later reconcile can rotate its own entries and never claim foreign ones.
+func stampAuthWebhookCABundleOwnership(config client.Object, revision, managedNames string) {
 	annotations := config.GetAnnotations()
 	if annotations == nil {
 		annotations = map[string]string{}
 	}
 	annotations[resources.AnnotationAuthWebhookCABundleRevision] = revision
+	annotations[resources.AnnotationAuthWebhookCABundleEntries] = managedNames
 	config.SetAnnotations(annotations)
 }
 

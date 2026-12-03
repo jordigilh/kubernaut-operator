@@ -26,9 +26,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `manual` TLS modes the operator now bootstraps empty `clientConfig.caBundle` entries on the AuthWebhook
   Mutating/ValidatingWebhookConfigurations from the `authwebhook-tls` Secret's own `ca.crt` (verified to sign the
   serving certificate) instead of deadlocking the Kubernaut CR in `Error` on `TLSReady=False` when cert-manager
-  cainjector or an administrator never writes the bundle. Operator-written entries are stamped with
-  `kubernaut.ai/authwebhook-cabundle-revision` and rotated when the Secret's `ca.crt` changes; bundles written by
-  cainjector or an administrator are never overwritten, keeping their writer as rotation owner. The write passes the
+  cainjector or an administrator never writes the bundle. Operator-managed entries are recorded by webhook name in
+  `kubernaut.ai/authwebhook-cabundle-entries` and rotated with a dual-CA overlap when the Secret's `ca.crt` changes,
+  keeping the previous trust root valid while AuthWebhook pods restart onto the new certificate; entries written by
+  cainjector or an administrator are never claimed, keeping their writer as rotation owner. The write passes the
   resource ownership gate and emits a `TLSWebhookCABundleBootstrapped` Normal Event.
 - **WorkflowExecution verified cancellation Pod access** ([#599](https://github.com/jordigilh/kubernaut-operator/issues/599)) prepares the managed
   `workflowexecution-controller` ClusterRole for upstream fail-closed
