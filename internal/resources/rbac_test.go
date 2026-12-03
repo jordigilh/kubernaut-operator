@@ -914,7 +914,7 @@ var _ = Describe("TrustedWorkflowCatalogRBAC (#610, #624, #634)", func() {
 			"apifrontend": {
 				roleBase:  "apifrontend-workflow-catalog",
 				saName:    ServiceAccountName(ComponentAPIFrontend),
-				resources: []string{"remediationworkflows"},
+				resources: []string{"remediationworkflows", "actiontypes"},
 				verbs:     []string{"get", "list"},
 			},
 		}

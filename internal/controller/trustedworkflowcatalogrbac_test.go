@@ -298,6 +298,15 @@ var _ = Describe("Trusted workflow catalog RBAC (#610)", func() {
 			Expect(live.RoleRef).To(Equal(desired.RoleRef))
 			Expect(live.Subjects).To(Equal(desired.Subjects))
 		}
+
+		By("#699: AF's catalog grant carries the actiontypes read so the workflow-catalog projection resolves descriptions")
+		afRoleName, _ := resources.APIFrontendWorkflowCatalogRBACNames(kn)
+		afLive := &rbacv1.Role{}
+		Expect(k8sClient.Get(ctx, types.NamespacedName{Name: afRoleName, Namespace: kn.Namespace}, afLive)).To(Succeed())
+		Expect(afLive.Rules).To(HaveLen(1))
+		Expect(afLive.Rules[0].Resources).To(ConsistOf("remediationworkflows", "actiontypes"),
+			"the AF catalog Role must read ActionTypes (kubernaut#2752 operator follow-up, #699)")
+		Expect(afLive.Rules[0].Verbs).To(ConsistOf("get", "list"))
 	})
 
 	It("IT-RBAC-610-003 [AC-3, AC-6]: uses a non-default controller namespace, not the workflow namespace", func() {
@@ -645,7 +654,7 @@ var _ = Describe("APIFrontend trusted workflow catalog RBAC (#634)", func() {
 		Expect(k8sClient.Get(ctx, types.NamespacedName{Name: roleName, Namespace: testNamespace}, role)).To(Succeed())
 		Expect(role.Rules).To(ConsistOf(rbacv1.PolicyRule{
 			APIGroups: []string{kubernautv1alpha2.GroupVersion.Group},
-			Resources: []string{"remediationworkflows"},
+			Resources: []string{"remediationworkflows", "actiontypes"},
 			Verbs:     []string{"get", "list"},
 		}))
 
@@ -694,6 +703,35 @@ var _ = Describe("APIFrontend trusted workflow catalog RBAC (#634)", func() {
 				Eventually(eventuallySubjectAccess(ctx, afUser, check.namespace, "remediationworkflows", check.subresource, check.verb), timeout, interval).Should(BeTrue(), description)
 			} else {
 				Eventually(eventuallySubjectDenied(ctx, afUser, check.namespace, "remediationworkflows", check.subresource, check.verb), timeout, interval).Should(BeTrue(), description)
+			}
+		}
+
+		By("#699: the actiontypes read follows the same least-privilege boundary")
+		// The console workflow-catalog projection resolves action-type
+		// descriptions through this grant (kubernaut#2751/#2752); it must
+		// read in kn.Namespace only, with no watch or write verbs.
+		actionTypeChecks := []struct {
+			namespace string
+			verb      string
+			allowed   bool
+		}{
+			{testNamespace, "get", true},
+			{testNamespace, "list", true},
+			{testNamespace, "watch", false},
+			{testNamespace, "create", false},
+			{testNamespace, "update", false},
+			{testNamespace, "delete", false},
+			{foreignNamespace, "get", false},
+			{foreignNamespace, "list", false},
+			{"", "list", false},
+		}
+		for _, check := range actionTypeChecks {
+			description := fmt.Sprintf("APIFrontend actiontypes user=%s namespace=%s verb=%s allowed=%t",
+				afUser, check.namespace, check.verb, check.allowed)
+			if check.allowed {
+				Eventually(eventuallySubjectAccess(ctx, afUser, check.namespace, "actiontypes", "", check.verb), timeout, interval).Should(BeTrue(), description)
+			} else {
+				Eventually(eventuallySubjectDenied(ctx, afUser, check.namespace, "actiontypes", "", check.verb), timeout, interval).Should(BeTrue(), description)
 			}
 		}
 	})

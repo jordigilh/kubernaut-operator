@@ -31,7 +31,7 @@ bind path below),
 ## Context & Problem
 
 DD-636 rendered the `console-reader` ClusterRole (the three AF console REST
-read capabilities — five since #697) unbound, because two questions had no decided answer:
+read capabilities — five since #697, seven since #699) unbound, because two questions had no decided answer:
 
 1. Which persona(s) own the console read capabilities?
 2. Does the operator-managed Console proxy `GET /api/v1/console/*`, and if
@@ -93,7 +93,7 @@ A #662 spike verified the upstream facts before deciding:
    the SPA's corresponding read state — the intended deny-by-default
    behavior. The boundary is the capability SAR itself, not this role's
    bind state: an administrator may equivalently grant `use` on the
-   capability resourceNames (five since #697) through any other ClusterRole.
+   capability resourceNames (five since #697; seven since #699) through any other ClusterRole.
 
 Rejected alternatives (with reasons):
 
@@ -107,9 +107,14 @@ Rejected alternatives (with reasons):
 ## Operator Contract (pinned by tests)
 
 - `ConsoleReaderClusterRole` renders exactly one rule: `use` on
-  `kubernaut.ai/tools` with the ~~three~~ five capability names (amended
-  2026-12-02 by #697, kubernaut#2750/DD-AF-020: adds
-  `kubernaut_list_fleet_clusters` / `kubernaut_get_fleet_cluster`) — no
+  `kubernaut.ai/tools` with the ~~three~~ ~~five~~ seven capability names
+  (amended 2026-12-02 by #697, kubernaut#2750/DD-AF-020: adds
+  `kubernaut_list_fleet_clusters` / `kubernaut_get_fleet_cluster`; and by
+  #699, kubernaut#2751/#2752: adds `kubernaut_list_workflows` /
+  `kubernaut_get_workflow` for the Console Workflows screen. Note:
+  `kubernaut_list_workflows` is dual-use upstream — it is also the
+  pre-existing agent-session-scoped MCP workflow-catalog tool name on the
+  same resource, so a grant of that name authorizes both transports) — no
   splitting, no verb widening without a new DD
   (`issue662_console_read_model_test.go`).
 - No operator-rendered ClusterRoleBinding — persona path, custom path, or
@@ -148,7 +153,7 @@ No new components. Documentation and pinning tests only:
 |---|---|---|---|
 | Issue #662 no implicit binding | UT | persona and derived console-access CRBs never reference console-reader; the custom path references it only on an explicit `clusterRoleName` | AC-6, CC6.3 |
 | Issue #662 explicit bind path | UT | `clusterRoleName` reference binds verbatim with the documented name | AC-3 |
-| Issue #662 coarse role shape | UT | one rule, five capabilities (v1.4, #697), `use` only | AC-6(2) |
+| Issue #662 coarse role shape | UT | one rule, seven capabilities (v1.5, #699), `use` only | AC-6(2) |
 | IT-CONSOLE-010 | IT | after a real reconcile with persona bindings and the derived console-access CRB, no CRB in the cluster references console-reader | AC-6, CC6.3 |
 | Issue #636 suite | UT | unchanged and green (regression; controller ITs IT-CONSOLE-006/008/009 unchanged) | AC-3/AC-6 |
 

@@ -469,10 +469,15 @@ var trustedWorkflowCatalogGrants = []trustedWorkflowCatalogGrant{
 		verbs:     []string{"get", "list"},
 	},
 	{
-		// APIFrontend's approval workflow identity validation is read-only and namespaced (#634).
+		// APIFrontend's approval workflow identity validation is read-only
+		// and namespaced (#634). #699 (kubernaut#2751/#2752): the console
+		// workflow-catalog projection resolves action-type descriptions by
+		// reading the ActionType CRD, so AF also carries an actiontypes
+		// read; without it production AF serves description-less action
+		// types with a logged degradation.
 		roleBase:  trustedWorkflowCatalogAPIFrontendRoleBase,
 		component: ComponentAPIFrontend,
-		resources: []string{"remediationworkflows"},
+		resources: []string{"remediationworkflows", "actiontypes"},
 		verbs:     []string{"get", "list"},
 	},
 }
@@ -862,6 +867,19 @@ func ConsoleReaderClusterRole(kn *kubernautv1alpha2.Kubernaut) *rbacv1.ClusterRo
 				// stays out of this coarse role.
 				"kubernaut_list_fleet_clusters",
 				"kubernaut_get_fleet_cluster",
+				// #699: read-only Console workflow-catalog read contract
+				// (kubernaut#2751/#2752, DD-AF-020) for the Console
+				// Workflows screen: AF-owned sanitized projection over the
+				// etcd RemediationWorkflow/ActionType CRDs. Note:
+				// kubernaut_list_workflows is dual-use upstream — it is
+				// also the pre-existing agent-session-scoped MCP
+				// workflow-catalog tool name on the same
+				// kubernaut.ai/tools resource, so grants of this name
+				// cannot distinguish transport; that is upstream's
+				// #2751 naming decision, recorded here so the operator
+				// side stays honest.
+				"kubernaut_list_workflows",
+				"kubernaut_get_workflow",
 			},
 			Verbs: []string{"use"},
 		}},

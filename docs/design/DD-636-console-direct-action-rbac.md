@@ -33,6 +33,7 @@
 | 1.2 | 2026-11-23 | Operator Team | #663: user-side local-target grants rendered as the unbound `console-inventory-reader` ClusterRole; F2 closed |
 | 1.3 | 2026-11-23 | Operator Team | #682/#684 (DD-682): roles-only model — the six persona ClusterRoles and every operator-rendered user-facing CRB are removed; the audited persona tool sets live on as documented example bundles; `console-access`/`console-reader`/`console-inventory-reader` stay rendered, unbound, label-pruned and finalizer-swept |
 | 1.4 | 2026-12-02 | Operator Team | #697: console-reader extends to five capabilities — adds `kubernaut_list_fleet_clusters` / `kubernaut_get_fleet_cluster` (kubernaut#2750/#2753, DD-AF-020, BR-API-021) for the Console Clusters screen; `kubernaut_get_audit_trail` (kubernaut#2749) stays persona-only (l3-audit, AC-6) |
+| 1.5 | 2026-12-02 | Operator Team | #699: console-reader extends to seven capabilities — adds `kubernaut_list_workflows` / `kubernaut_get_workflow` (kubernaut#2751/#2752, DD-AF-020) for the Console Workflows screen; `kubernaut_list_workflows` is dual-use upstream (also the pre-existing MCP workflow-catalog tool name, so the bundle-separation and deny-boundary tests carve it out explicitly); AF's trusted workflow-catalog grant additionally gains the `actiontypes` read so the projection serves action-type descriptions |
 
 ---
 
@@ -81,7 +82,7 @@ AF's backend identity (DD-FLEET-017 D5). Browser tokens are never forwarded.
 | 4b | Approval: `kubernaut_approve`, `kubernaut_list_approval_requests`, `kubernaut_get_approval_request`, `kubernaut_complete_no_action` | same | same | ~~`tool-sre`, `tool-remediation-approver`~~ (removed in v1.3) | Granted; separation of duties per DD-278 — approval tools belong in human/approver bundles only |
 | 4c | Remediation + workflow catalog: `kubernaut_remediate`, `kubernaut_cancel_remediation`, `kubernaut_watch`, `kubernaut_list_remediations`, `kubernaut_get_remediation`, `kubernaut_list_workflows`, `kubernaut_discover_workflows`, `kubernaut_get_remediation_history`, `kubernaut_get_effectiveness`, `kubernaut_get_audit_trail` | same | same | ~~`tool-*` personas~~ (removed in v1.3) | Granted per administrator-composed bundle |
 | 4d | Raw MCP alias `kubernaut_list_alerts` (A2A name is `list_alerts`) | same | same | none | **Open** — dual-surface naming; see follow-up F3 |
-| 5 | Console REST read projection: `GET /api/v1/console/policies/scope`, `/inventory/managed-resources[/{id}]` (kubernaut#2584), `/clusters[/{clusterID}]` (kubernaut#2750) | capability SARs `kubernaut_read_policy_scope`, `kubernaut_list_managed_resources`, `kubernaut_get_managed_resource`, `kubernaut_list_fleet_clusters`, `kubernaut_get_fleet_cluster` + user-scoped local target get/list; remote via ScopeChecker (fleet-registry reads are AF-owned projections with no user-side local grants) | ClusterRole `console-reader`: `kubernaut.ai/tools` `use` on the five capability names (three at v1.0; five since v1.4/#697 — adds `kubernaut_list_fleet_clusters` / `kubernaut_get_fleet_cluster` for `GET /api/v1/console/clusters[/{clusterID}]`, kubernaut#2750, DD-AF-020; no user-side local grants — the fleet-registry read is an AF-owned projection). Local target reads: ClusterRole `console-inventory-reader` — user-side `get`/`list` on exactly AF's pinned 11-kind Gateway-aligned allowlist (#663), never bound by the operator | `ConsoleReaderClusterRole` + `ConsoleInventoryReaderClusterRole` (both unbound by default) | Since #638/#660 the Console nginx `^~ /api/v1/console/` location proxies these reads to AF transport-only (GET-restricted, session-token forwarding), kept permanently per DD-662 with capability authorization entirely at AF; v1.2 (#663) adds the user-side target grants |
+| 5 | Console REST read projection: `GET /api/v1/console/policies/scope`, `/inventory/managed-resources[/{id}]` (kubernaut#2584), `/clusters[/{clusterID}]` (kubernaut#2750), `/workflows[/{workflowId}]` (kubernaut#2751) | capability SARs `kubernaut_read_policy_scope`, `kubernaut_list_managed_resources`, `kubernaut_get_managed_resource`, `kubernaut_list_fleet_clusters`, `kubernaut_get_fleet_cluster`, `kubernaut_list_workflows`, `kubernaut_get_workflow` + user-scoped local target get/list; remote via ScopeChecker (fleet-registry reads are AF-owned projections with no user-side local grants) | ClusterRole `console-reader`: `kubernaut.ai/tools` `use` on the seven capability names (three at v1.0; five since v1.4/#697 — adds `kubernaut_list_fleet_clusters` / `kubernaut_get_fleet_cluster` for `GET /api/v1/console/clusters[/{clusterID}]`, kubernaut#2750, DD-AF-020; seven since v1.5/#699 — adds `kubernaut_list_workflows` / `kubernaut_get_workflow` for `GET /api/v1/console/workflows[/{workflowId}]`, kubernaut#2751/#2752, DD-AF-020; no user-side local grants — the fleet-registry and workflow-catalog reads are AF-owned projections; note `kubernaut_list_workflows` is dual-use upstream, sharing its name with the pre-existing MCP workflow-catalog tool). Local target reads: ClusterRole `console-inventory-reader` — user-side `get`/`list` on exactly AF's pinned 11-kind Gateway-aligned allowlist (#663), never bound by the operator | `ConsoleReaderClusterRole` + `ConsoleInventoryReaderClusterRole` (both unbound by default) | Since #638/#660 the Console nginx `^~ /api/v1/console/` location proxies these reads to AF transport-only (GET-restricted, session-token forwarding), kept permanently per DD-662 with capability authorization entirely at AF; v1.2 (#663) adds the user-side target grants |
 | 6 | `/.well-known/agent-card` | authenticated surface, no per-action SAR | none | — | No grant |
 | 7 | AF ServiceAccount metadata inventory read (`<ns>-apifrontend-inventory-read`) | not a user check; backend transport identity | get/list on namespaces, nodes, pods, services, PVs, PVCs, deployments, replicasets, statefulsets, daemonsets, jobs, cronjobs, HPAs + admin-approved `spec.additionalClusterRoles` read projection (`internal/resources/inventory_rbac.go`) | bound to the AF SA | Classified: backend reads, never a substitute for a user capability |
 
@@ -101,7 +102,7 @@ v1.0 and are rendered since v1.1 (Decision 6, #663).
 |---|---|---|---|
 | `console-access` | administrator-owned ClusterRoleBinding | `kubernaut.ai/console` `use` — the UI gate | Login-level only; never implies a tool |
 | ~~`tool-<persona>`~~ (removed in v1.3) | was OIDC groups from `spec.apiFrontend.rbac.roleBindings` | named tool actions | Replaced by documented example bundles administrators compose and bind |
-| `console-reader` | nothing by default | the five console REST read capabilities (v1.4, #697) | Bind through an administrator-owned external ClusterRoleBinding (rendered name is `<ns>-console-reader`) |
+| `console-reader` | nothing by default | the seven console REST read capabilities (v1.5, #699) | Bind through an administrator-owned external ClusterRoleBinding (rendered name is `<ns>-console-reader`) |
 | `console-inventory-reader` | nothing by default | user-side local-target `get`/`list` on AF's pinned 11-kind allowlist for the inventory projection | Operator renders the role only; bind with an external CRB (cluster-wide) or namespaced RoleBinding. A namespaced binding satisfies only namespace-filtered reads (eight namespaced kinds); the default unfiltered list SAR is cluster-scoped, so the default inventory page needs a cluster-level binding (#663) |
 | `<ns>-apifrontend-inventory-read` | AF ServiceAccount | backend metadata reads for the projection | Never a user grant |
 
@@ -117,7 +118,8 @@ anymore; console-gate binding is an administrator-owned CRB.)
    and from per-action authorization (rows 4–5). No login or console-access
    grant may be widened to include tool or capability names.
 2. Render a new, least-privilege `console-reader` ClusterRole exposing exactly
-   the console REST read capabilities (three at v1.0; five since v1.4/#697),
+   the console REST read capabilities (three at v1.0; five since v1.4/#697;
+   seven since v1.5/#699),
    unbound by default. Per
    [DD-662](DD-662-console-read-capability-model.md) (v1.1) no persona ever
    owns these reads — the coarse role is the permanent model and binding is
@@ -202,9 +204,9 @@ mutation authority.
 | ID | Tier | Business behavior | Control |
 |---|---|---|---|
 | ~~Issue #636 golden persona matrix~~ (v1.3: documentation drift guard) | UT | the documented example bundles render exactly the audited tool set; drift fails loudly | AC-6 |
-| Issue #636 console-reader shape | UT | exactly five capabilities (v1.4, #697), `use` on `tools`, cluster-scoped | AC-3 / AC-6(2) |
+| Issue #636 console-reader shape | UT | exactly seven capabilities (v1.5, #699), `use` on `tools`, cluster-scoped | AC-3 / AC-6(2) |
 | Issue #636 allow/deny boundary | UT | capabilities allowed; `kubernaut_approve`, remediation, unnamed tools, `console` gate, non-`use` verbs denied | AC-3, ASVS V4.1.1 |
-| Issue #636 no implicit capability | UT | no documented bundle holds a console read capability | AC-6, CC6.3 |
+| Issue #636 no implicit capability | UT | no documented bundle holds a console read capability, except the dual-use `kubernaut_list_workflows` (kubernaut#2751, #699 — also the pre-existing MCP workflow-catalog tool name) | AC-6, CC6.3 |
 | IT-CONSOLE-006 | IT | role rendered and left unbound after a real reconcile | AC-2 / CC6.1 |
 | ~~IT-CONSOLE-007~~ (removed in v1.3 with the persona roles) | IT | ~~persona tool additions reach the cluster through the reconciler~~ → superseded by the roles-only IT (no persona role, no user-facing CRB) | AC-6 |
 | IT-CONSOLE-008/009 | IT | prune on AF disable; finalizer cleanup | CM-2 / CC8.1 |
@@ -230,7 +232,9 @@ namespace and remain administrator-bound.
 ## Follow-Ups
 
 - **F1** — (#662) **Resolved 2026-11-23 by [DD-662](DD-662-console-read-capability-model.md)**:
-  no persona ever carries the console read capabilities — the coarse
+  no persona ever carries the console read capabilities (caveat since #699:
+  the dual-use `kubernaut_list_workflows` name is shared with the documented
+  MCP workflow-catalog tool, kubernaut#2751) — the coarse
   `console-reader` role is the permanent model, bound only explicitly by an
   administrator; the Console nginx `/api/v1/console/` proxy (#638/#660)
   stays transport-only, with capability authorization entirely at AF.

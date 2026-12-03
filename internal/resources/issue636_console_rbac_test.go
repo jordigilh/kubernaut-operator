@@ -42,7 +42,9 @@ import (
 //     (kubernaut_read_policy_scope, kubernaut_list_managed_resources,
 //     kubernaut_get_managed_resource, kubernaut#2584 / DD-AF-018; extended
 //     by #697 with kubernaut_list_fleet_clusters /
-//     kubernaut_get_fleet_cluster, kubernaut#2750 / DD-AF-020) are the same
+//     kubernaut_get_fleet_cluster, kubernaut#2750 / DD-AF-020, and by #699
+//     with kubernaut_list_workflows / kubernaut_get_workflow,
+//     kubernaut#2751 / DD-AF-020) are the same
 //     kubernaut.ai/tools resource with a capability resourceName and are
 //     granted to no built-in persona; the dedicated console-reader role makes
 //     them bindable without inventing a persona mapping.
@@ -56,6 +58,13 @@ import (
 // MCP, #664), and approval reads stay with the human/approver bundles
 // (#665 resolution, DD-278 separation of duties).
 var _ = Describe("Issue #636: console direct-action RBAC audit", func() {
+	// #699 (kubernaut#2751): names that are simultaneously console read
+	// capabilities and pre-existing documented MCP tool names on the same
+	// kubernaut.ai/tools resource. Shared by the bundle-separation check
+	// and its drift guard below, so the exemption set cannot diverge from
+	// the guarded set.
+	dualUseConsoleCapabilityNames := []string{"kubernaut_list_workflows"}
+
 	consoleCapabilities := []string{
 		"kubernaut_read_policy_scope",
 		"kubernaut_list_managed_resources",
@@ -64,6 +73,10 @@ var _ = Describe("Issue #636: console direct-action RBAC audit", func() {
 		// (kubernaut#2750/#2753, DD-AF-020) — Clusters screen reads.
 		"kubernaut_list_fleet_clusters",
 		"kubernaut_get_fleet_cluster",
+		// #699: Console workflow-catalog read contract
+		// (kubernaut#2751/#2752, DD-AF-020) — Workflows screen reads.
+		"kubernaut_list_workflows",
+		"kubernaut_get_workflow",
 	}
 
 	findRole := func(roles []*rbacv1.ClusterRole, suffix string) *rbacv1.ClusterRole {
@@ -193,16 +206,59 @@ var _ = Describe("Issue #636: console direct-action RBAC audit", func() {
 			}
 		})
 
-		It("never grants a console REST read capability to a documented bundle", func() {
+		It("never grants a console REST read capability to a documented bundle except dual-use names", func() {
+			// #699 (kubernaut#2751): kubernaut_list_workflows is dual-use
+			// upstream — the console workflow-catalog capability shares its
+			// name with the pre-existing agent-session-scoped MCP
+			// workflow-catalog tool on the same kubernaut.ai/tools
+			// resource. Bundles may legitimately document the MCP tool, so
+			// only that name is exempt from the separation check; every
+			// other console read capability stays bundle-exclusive to
+			// console-reader.
+			exempted := make(map[string]bool, len(dualUseConsoleCapabilityNames))
+			for _, name := range dualUseConsoleCapabilityNames {
+				exempted[name] = true
+			}
 			for _, bundle := range documentedBundles() {
 				// Per-name negation: NotTo(ContainElements(list)) would only
 				// fail on a bundle leaking ALL capabilities, silently passing
 				// a single-capability leak.
 				for _, capability := range consoleCapabilities {
+					if exempted[capability] {
+						continue
+					}
 					Expect(bundle.Rules[0].ResourceNames).NotTo(ContainElement(capability),
 						"bundle %q must not implicitly grant console reads; use the console-reader role",
 						bundle.Name)
 				}
+			}
+		})
+
+		It("keeps the dual-use carve-out minimal and alive (#699)", func() {
+			// Drift guard for the exemption above: every exempted name must
+			// be a real console capability AND a real documented MCP tool.
+			// A typo'd or cargo-culted future exemption fails the subset
+			// check; an upstream rename that removes the tool from every
+			// bundle makes the exemption dead and fails here, restoring the
+			// unconditional separation guarantee at the next touch.
+			// Shares dualUseConsoleCapabilityNames with the separation check
+			// above, so the exemption set cannot diverge from this guard.
+			capabilitySet := make(map[string]bool, len(consoleCapabilities))
+			for _, capability := range consoleCapabilities {
+				capabilitySet[capability] = true
+			}
+			for _, name := range dualUseConsoleCapabilityNames {
+				Expect(capabilitySet[name]).To(BeTrue(),
+					"dual-use carve-out name %q must be a console read capability", name)
+				documentedSomewhere := false
+				for _, bundle := range documentedBundles() {
+					if slices.Contains(bundle.Rules[0].ResourceNames, name) {
+						documentedSomewhere = true
+						break
+					}
+				}
+				Expect(documentedSomewhere).To(BeTrue(),
+					"dual-use carve-out name %q must appear in at least one documented bundle; otherwise drop the exemption", name)
 			}
 		})
 
@@ -257,7 +313,7 @@ var _ = Describe("Issue #636: console direct-action RBAC audit", func() {
 	})
 
 	Describe("ConsoleReaderClusterRole", func() {
-		It("grants exactly the five console REST read capabilities", func() {
+		It("grants exactly the seven console REST read capabilities", func() {
 			kn := testKubernautWithAF()
 			role := ConsoleReaderClusterRole(kn)
 			Expect(role).NotTo(BeNil())
@@ -335,7 +391,13 @@ var _ = Describe("Issue #636: console direct-action RBAC audit", func() {
 			By("denying tool actions the role was not built for")
 			Expect(ruleAllows(rules, kubernautAPIGroup, "tools", "kubernaut_approve", "use")).To(BeFalse())
 			Expect(ruleAllows(rules, kubernautAPIGroup, "tools", "kubernaut_remediate", "use")).To(BeFalse())
-			Expect(ruleAllows(rules, kubernautAPIGroup, "tools", "kubernaut_list_workflows", "use")).To(BeFalse())
+			// #699: kubernaut_list_workflows is no longer a valid deny
+			// example — upstream reused it as the console workflow-catalog
+			// capability name (kubernaut#2751), so the role now carries it
+			// by design. The deny check uses the other workflow-catalog MCP
+			// tool names, which stay outside the capability set.
+			Expect(ruleAllows(rules, kubernautAPIGroup, "tools", "kubernaut_discover_workflows", "use")).To(BeFalse())
+			Expect(ruleAllows(rules, kubernautAPIGroup, "tools", "kubernaut_select_workflow", "use")).To(BeFalse())
 
 			By("denying the console gate and non-use verbs")
 			Expect(ruleAllows(rules, kubernautAPIGroup, "console", "", "use")).To(BeFalse())
