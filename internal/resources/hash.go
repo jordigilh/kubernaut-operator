@@ -64,6 +64,14 @@ const (
 	// AnnotationDataStorageDependencyRevision is a non-sensitive DataStorage
 	// pod-template revision derived from PostgreSQL and Valkey Secret metadata.
 	AnnotationDataStorageDependencyRevision = "kubernaut.ai/datastorage-dependency-revision"
+
+	// AnnotationAuthWebhookCABundleRevision records the SHA-256 digest of the
+	// CA bundle the operator last wrote into AuthWebhook webhook
+	// clientConfig.caBundle entries. Entries whose digest equals the recorded
+	// revision are refreshed when the AuthWebhook Secret's ca.crt rotates;
+	// entries written by cert-manager cainjector or an administrator are never
+	// touched.
+	AnnotationAuthWebhookCABundleRevision = "kubernaut.ai/authwebhook-cabundle-revision"
 )
 
 // ConfigMapDataHash computes a stable SHA-256 hex digest of a ConfigMap's
@@ -97,6 +105,12 @@ func SpecHash(obj client.Object) string {
 		return ""
 	}
 	return fmt.Sprintf("%x", sha256.Sum256(data))
+}
+
+// CABundleRevision returns the SHA-256 hex digest of a CA bundle, used to
+// detect rotation of operator-bootstrapped webhook bundles.
+func CABundleRevision(bundle []byte) string {
+	return fmt.Sprintf("%x", sha256.Sum256(bundle))
 }
 
 // stripServerMetadata zeroes out fields that the API server manages or that

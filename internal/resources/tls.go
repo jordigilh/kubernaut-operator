@@ -348,6 +348,43 @@ func secretName(secret *corev1.Secret) string {
 	return secret.Name
 }
 
+// AuthWebhookTrustedCABundle returns the AuthWebhook CA chain from the Secret
+// only after the Secret's serving certificate verifies against that chain. It
+// backs webhook clientConfig.caBundle bootstrap (kubernaut#2759): publishing a
+// CA that did not sign the serving certificate would convert a blocked
+// reconcile into failing admission webhooks under FailurePolicy=Fail, so the
+// bundle must never be published on trust alone.
+func AuthWebhookTrustedCABundle(secret *corev1.Secret) ([]byte, error) {
+	bundle, err := AuthWebhookCABundle(secret)
+	if err != nil {
+		return nil, err
+	}
+	authorities, err := parseCertificates(bundle)
+	if err != nil {
+		return nil, fmt.Errorf("AuthWebhook Secret %q has an invalid ca.crt: %w", secretName(secret), err)
+	}
+	chain, err := parseCertificates(secret.Data[corev1.TLSCertKey])
+	if err != nil {
+		return nil, fmt.Errorf("AuthWebhook Secret %q certificate is invalid: %w", secretName(secret), err)
+	}
+	pool := x509.NewCertPool()
+	for _, authority := range authorities {
+		pool.AddCert(authority)
+	}
+	intermediates := x509.NewCertPool()
+	for _, certificate := range chain[1:] {
+		intermediates.AddCert(certificate)
+	}
+	if _, err := chain[0].Verify(x509.VerifyOptions{
+		Roots:         pool,
+		Intermediates: intermediates,
+		KeyUsages:     []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
+	}); err != nil {
+		return nil, fmt.Errorf("AuthWebhook Secret %q serving certificate is not signed by its own ca.crt: %w", secretName(secret), err)
+	}
+	return bundle, nil
+}
+
 func requiredServiceTLSSecretNames(input map[string]string, includeFleetMetadataCache bool) (map[string]string, error) {
 	if len(input) == 0 {
 		return nil, fmt.Errorf("serviceTLSSecretNames is required")
