@@ -160,7 +160,12 @@ The supported source modes have these semantics:
    must be explicitly configured or discovered according to the approved API
    contract. The operator/chart may create `Certificate` resources, but never
    installs cert-manager or assumes that its CRDs exist. cainjector or an
-   equivalent reconciler must populate webhook `caBundle` fields.
+   equivalent reconciler must populate webhook `caBundle` fields. (Since
+   kubernaut#2759, the operator itself is that equivalent reconciler of last
+   resort in provisioning and manual modes: it bootstraps empty
+   `clientConfig.caBundle` entries from the AuthWebhook Secret's verified
+   `ca.crt` and rotates its own entries, without touching cainjector- or
+   administrator-written bundles.)
 3. **Development self-signed**: an explicit, namespace-scoped bootstrap
    provisioner creates a dedicated CA and leaves. It is intended for Kind and
    development only, must expose its non-production status, and must not be a

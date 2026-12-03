@@ -58,6 +58,17 @@ resources for the AuthWebhook service. Key security properties:
   from causing API server request pile-up.
 - TLS is managed by OCP service-CA: the `authwebhook-service` annotation
   requests automatic certificate injection.
+- In `cert-manager` (provisioning) and `manual` TLS modes, the operator
+  bootstraps and rotates the webhook `clientConfig.caBundle` itself from the
+  `authwebhook-tls` Secret's own `ca.crt`, and only after verifying the
+  serving certificate chains to that bundle (kubernaut#2759). Entries already
+  written by cert-manager cainjector or an administrator are never claimed;
+  operator-managed entries are recorded by webhook name in
+  `kubernaut.ai/authwebhook-cabundle-entries` and follow Secret rotation with
+  a dual-CA overlap, so the previous trust root stays valid while AuthWebhook
+  pods restart onto the new certificate. Writes pass the operator's
+  resource-ownership gate and emit a `TLSWebhookCABundleBootstrapped` Event on
+  the Kubernaut CR.
 
 ### RBAC
 
