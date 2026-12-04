@@ -642,7 +642,7 @@ var _ = Describe("Console Resources", func() {
 
 			Expect(serverConf).To(ContainSubstring("location = /runtime-config.js"),
 				"must serve /runtime-config.js as an exact-match location so the console's unconditional script tag load resolves")
-			Expect(serverConf).To(ContainSubstring("window.__KUBERNAUT_CONFIG__ = { enableRawThinking: false };"),
+			Expect(serverConf).To(ContainSubstring("window.__KUBERNAUT_CONFIG__ = { enableRawThinking: false, deploymentMode: \"local\" };"),
 				"new deployments must hide raw thinking unless an administrator explicitly enables diagnostics")
 		})
 
@@ -652,7 +652,7 @@ var _ = Describe("Console Resources", func() {
 			cm := ConsoleNginxConfigMap(kn)
 			serverConf := cm.Data["server.conf"]
 
-			Expect(serverConf).To(ContainSubstring("window.__KUBERNAUT_CONFIG__ = { enableRawThinking: false };"),
+			Expect(serverConf).To(ContainSubstring("window.__KUBERNAUT_CONFIG__ = { enableRawThinking: false, deploymentMode: \"local\" };"),
 				"an explicit false setting must keep raw thinking hidden")
 		})
 
@@ -662,8 +662,29 @@ var _ = Describe("Console Resources", func() {
 			cm := ConsoleNginxConfigMap(kn)
 			serverConf := cm.Data["server.conf"]
 
-			Expect(serverConf).To(ContainSubstring("window.__KUBERNAUT_CONFIG__ = { enableRawThinking: true };"),
+			Expect(serverConf).To(ContainSubstring("window.__KUBERNAUT_CONFIG__ = { enableRawThinking: true, deploymentMode: \"local\" };"),
 				"administrators must be able to enable raw thinking explicitly for diagnostics")
+		})
+
+		It("UT-CN-702-001 [CM-6, AC-3, CC6.6]: derives local mode when fleet federation is disabled", func() {
+			kn := testKubernautWithConsole()
+			f := false
+			kn.Spec.Fleet.Enabled = &f
+			cm := ConsoleNginxConfigMap(kn)
+			serverConf := cm.Data["server.conf"]
+
+			Expect(serverConf).To(ContainSubstring("window.__KUBERNAUT_CONFIG__ = { enableRawThinking: false, deploymentMode: \"local\" };"),
+				"with fleet federation disabled the operator must serve local mode: the console reads managed resources directly and ignores the cluster label")
+		})
+
+		It("UT-CN-702-002 [CM-6, AC-3, CC6.6]: derives fleet mode when fleet federation is enabled", func() {
+			kn := testKubernautWithConsole()
+			kn.Spec.Fleet.Enabled = ptr.To(true)
+			cm := ConsoleNginxConfigMap(kn)
+			serverConf := cm.Data["server.conf"]
+
+			Expect(serverConf).To(ContainSubstring("window.__KUBERNAUT_CONFIG__ = { enableRawThinking: false, deploymentMode: \"fleet\" };"),
+				"with fleet federation enabled the operator must serve fleet mode: the Clusters section is visible and list reads require an explicit cluster filter")
 		})
 
 		It("UT-CN-314-004 [SC-8]: serves runtime-config.js with a JavaScript content type and no-cache", func() {

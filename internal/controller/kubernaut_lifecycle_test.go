@@ -989,8 +989,8 @@ var _ = Describe("Kubernaut Lifecycle", func() {
 			}, cm)).To(Succeed())
 			Expect(cm.Data).To(HaveKey("server.conf"))
 			Expect(cm.Data["server.conf"]).To(ContainSubstring(
-				"window.__KUBERNAUT_CONFIG__ = { enableRawThinking: false };"),
-				"the reconciled Console runtime configuration must hide raw thinking by default")
+				"window.__KUBERNAUT_CONFIG__ = { enableRawThinking: false, deploymentMode: \"local\" };"),
+				"the reconciled Console runtime configuration must hide raw thinking by default and serve local mode when fleet federation is disabled")
 
 			oauth2Config := &corev1.ConfigMap{}
 			Expect(k8sClient.Get(ctx, types.NamespacedName{
@@ -999,6 +999,32 @@ var _ = Describe("Kubernaut Lifecycle", func() {
 			Expect(oauth2Config.Data).To(HaveKey("oauth2-proxy.yaml"))
 			Expect(oauth2Config.Data["oauth2-proxy.yaml"]).To(ContainSubstring("additionalClaims:"))
 			Expect(oauth2Config.Data["oauth2-proxy.yaml"]).To(ContainSubstring("X-Forwarded-Access-Token"))
+		})
+
+		It("IT-CN-702-001 [CM-6, AC-3, CC6.6]: fleet-enabled reconciliation serves fleet mode in the console runtime configuration", func() {
+			createBYOSecrets(ctx)
+			cr := newMinimalCR()
+			cr.Spec.Console.Enabled = ptr.To(true)
+			cr.Spec.Console.Auth.SecretName = consoleOIDCSecretName
+			cr.Spec.Console.Auth.RedirectURL = testConsoleRedirectURL
+			Expect(k8sClient.Create(ctx, &corev1.Secret{
+				ObjectMeta: metav1.ObjectMeta{Name: consoleOIDCSecretName, Namespace: testNamespace},
+				Data: map[string][]byte{
+					"client-id": []byte("cid"), "client-secret": []byte("csec"), "cookie-secret": []byte("cook"),
+				},
+			})).To(Succeed())
+			Expect(k8sClient.Create(ctx, cr)).To(Succeed())
+			enableFleetMetadataCacheWithFleet(ctx, defaultFMCFleetSpec())
+			reconcileToDeployPhase(ctx)
+
+			cm := &corev1.ConfigMap{}
+			Expect(k8sClient.Get(ctx, types.NamespacedName{
+				Name: string(resources.ComponentConsole) + "-nginx", Namespace: testNamespace,
+			}, cm)).To(Succeed())
+			Expect(cm.Data).To(HaveKey("server.conf"))
+			Expect(cm.Data["server.conf"]).To(ContainSubstring(
+				"window.__KUBERNAUT_CONFIG__ = { enableRawThinking: false, deploymentMode: \"fleet\" };"),
+				"the reconcile loop must derive the console deployment mode from spec.fleet.enabled, not just in unit-level builder construction")
 		})
 
 		It("IT-CN-476-002 [CM-3, CM-6, SI-10, CC8.1]: raw-thinking changes roll the Console pod", func() {
