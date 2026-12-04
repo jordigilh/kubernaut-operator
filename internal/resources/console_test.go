@@ -642,7 +642,7 @@ var _ = Describe("Console Resources", func() {
 
 			Expect(serverConf).To(ContainSubstring("location = /runtime-config.js"),
 				"must serve /runtime-config.js as an exact-match location so the console's unconditional script tag load resolves")
-			Expect(serverConf).To(ContainSubstring("window.__KUBERNAUT_CONFIG__ = { enableRawThinking: false };"),
+			Expect(serverConf).To(ContainSubstring("window.__KUBERNAUT_CONFIG__ = { enableRawThinking: false, deploymentMode: 'local' };"),
 				"new deployments must hide raw thinking unless an administrator explicitly enables diagnostics")
 		})
 
@@ -652,7 +652,7 @@ var _ = Describe("Console Resources", func() {
 			cm := ConsoleNginxConfigMap(kn)
 			serverConf := cm.Data["server.conf"]
 
-			Expect(serverConf).To(ContainSubstring("window.__KUBERNAUT_CONFIG__ = { enableRawThinking: false };"),
+			Expect(serverConf).To(ContainSubstring("window.__KUBERNAUT_CONFIG__ = { enableRawThinking: false, deploymentMode: 'local' };"),
 				"an explicit false setting must keep raw thinking hidden")
 		})
 
@@ -662,8 +662,43 @@ var _ = Describe("Console Resources", func() {
 			cm := ConsoleNginxConfigMap(kn)
 			serverConf := cm.Data["server.conf"]
 
-			Expect(serverConf).To(ContainSubstring("window.__KUBERNAUT_CONFIG__ = { enableRawThinking: true };"),
+			Expect(serverConf).To(ContainSubstring("window.__KUBERNAUT_CONFIG__ = { enableRawThinking: true, deploymentMode: 'local' };"),
 				"administrators must be able to enable raw thinking explicitly for diagnostics")
+		})
+
+		It("UT-CN-702-001 [CM-6, AC-3, CC6.6]: derives fleet mode when fleet federation is enabled", func() {
+			kn := testKubernautWithConsole()
+			kn.Spec.Fleet.Enabled = ptr.To(true)
+			cm := ConsoleNginxConfigMap(kn)
+			serverConf := cm.Data["server.conf"]
+
+			Expect(serverConf).To(ContainSubstring("window.__KUBERNAUT_CONFIG__ = { enableRawThinking: false, deploymentMode: 'fleet' };"),
+				"with fleet federation enabled the operator must serve fleet mode: the Clusters section is visible and list reads require an explicit cluster filter")
+		})
+
+		It("UT-CN-702-002 [CM-6, SC-8, CC6.6]: the runtime-config return body stays a single nginx-quoted argument", func() {
+			// The nginx `return 200 "..."` body is a double-quoted token:
+			// an unescaped double quote inside it terminates the token and
+			// makes the whole server.conf unparseable (the console container
+			// crashloops). deploymentMode therefore uses single quotes, which
+			// are inert inside the nginx-quoted body and valid JavaScript.
+			kn := testKubernautWithConsole()
+			kn.Spec.Fleet.Enabled = ptr.To(true)
+			serverConf := ConsoleNginxConfigMap(kn).Data["server.conf"]
+
+			block := nginxLocationBlock(serverConf, "location = /runtime-config.js")
+			returnLine := ""
+			for _, line := range strings.Split(block, "\n") {
+				if strings.Contains(line, "return 200") {
+					returnLine = strings.TrimSpace(line)
+					break
+				}
+			}
+			Expect(returnLine).NotTo(BeEmpty(), "precondition: the runtime-config location must contain a return directive")
+			Expect(strings.Count(returnLine, `"`)).To(Equal(2),
+				"the return body must be a single nginx double-quoted argument: any additional unescaped double quote would split the token and make server.conf unparseable")
+			Expect(returnLine).To(ContainSubstring("deploymentMode: 'fleet' };"),
+				"the deployment mode must be inside the quoted body using JavaScript single quotes")
 		})
 
 		It("UT-CN-314-004 [SC-8]: serves runtime-config.js with a JavaScript content type and no-cache", func() {

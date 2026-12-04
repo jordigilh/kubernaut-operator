@@ -329,12 +329,19 @@ func ConsoleService(kn *kubernautv1alpha2.Kubernaut) *corev1.Service {
 // ConsoleNginxConfigMap builds the nginx configuration ConfigMap for the console.
 func ConsoleNginxConfigMap(kn *kubernautv1alpha2.Kubernaut) *corev1.ConfigMap {
 	afURL := fmt.Sprintf("https://%s.%s.svc:%d", ComponentAPIFrontend, kn.Namespace, PortHTTPS)
+	// #702: the deployment mode is derived from the hub's own fleet
+	// configuration. The operator is the authoritative topology source; the
+	// browser never derives it (console design rule N04).
+	deploymentMode := "local"
+	if kn.Spec.FleetEnabled() {
+		deploymentMode = "fleet"
+	}
 
 	return &corev1.ConfigMap{
 		ObjectMeta: ObjectMeta(kn, ComponentConsole+"-nginx", ComponentConsole),
 		Data: map[string]string{
 			"http.conf":   consoleNginxHTTPConf(),
-			"server.conf": consoleNginxServerConf(afURL, kn.Spec.Console.EnableRawThinkingValue(), InterServiceTLSCAFileFor(kn)),
+			"server.conf": consoleNginxServerConf(afURL, kn.Spec.Console.EnableRawThinkingValue(), deploymentMode, InterServiceTLSCAFileFor(kn)),
 		},
 	}
 }
@@ -586,7 +593,7 @@ func consoleMCPProxyLocation(afURL string) string {
 // which performs no Authorization rewrite, carries the same clears (#679),
 // closing the last AF-proxied location that forwarded client-supplied
 // X-Forwarded-* headers raw.
-func consoleNginxServerConf(afURL string, enableRawThinking bool, caFiles ...string) string {
+func consoleNginxServerConf(afURL string, enableRawThinking bool, deploymentMode string, caFiles ...string) string {
 	caFile := InterServiceTLSCAFile
 	if len(caFiles) > 0 && caFiles[0] != "" {
 		caFile = caFiles[0]
@@ -637,17 +644,25 @@ location ~* \.(js|css|png|jpg|jpeg|gif|ico|svg|woff2?|ttf|eot)$ {
 # hides the "Hide/Show raw thinking" header button when disabled. Default
 # false keeps raw thinking hidden for new users; set
 # spec.console.enableRawThinking=true only for explicit diagnostic access.
+# #702: deploymentMode is the console's authoritative topology, derived from
+# spec.fleet.enabled by the operator. In local mode the console reads managed
+# resources directly and ignores the cluster label; in fleet mode the
+# Clusters section is visible and list reads require an explicit cluster
+# filter. The mode changes only by redeploying -- no runtime mutation path.
+# The deploymentMode value uses JavaScript single quotes because this return
+# body is a single nginx double-quoted token: an unescaped double quote would
+# terminate the token and make server.conf unparseable.
 location = /runtime-config.js {
   default_type application/javascript;
   add_header Cache-Control "no-cache, must-revalidate" always;
-  return 200 "window.__KUBERNAUT_CONFIG__ = { enableRawThinking: %t };\n";
+  return 200 "window.__KUBERNAUT_CONFIG__ = { enableRawThinking: %t, deploymentMode: '%s' };\n";
 }
 
 location / {
   add_header Cache-Control "no-cache, must-revalidate";
   try_files $uri $uri/ /index.html;
 }
-`, caFile, consoleA2AProxyLocation(afURL), consoleMCPProxyLocation(afURL), afURL, consoleAPIProxyLocation(afURL), enableRawThinking)
+`, caFile, consoleA2AProxyLocation(afURL), consoleMCPProxyLocation(afURL), afURL, consoleAPIProxyLocation(afURL), enableRawThinking, deploymentMode)
 }
 
 func consoleRedirectURL(kn *kubernautv1alpha2.Kubernaut) string {
