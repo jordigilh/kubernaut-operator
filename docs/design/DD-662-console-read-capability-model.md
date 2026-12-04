@@ -31,7 +31,7 @@ bind path below),
 ## Context & Problem
 
 DD-636 rendered the `console-reader` ClusterRole (the three AF console REST
-read capabilities — five since #697, seven since #699) unbound, because two questions had no decided answer:
+read capabilities — five since #697, seven since #699, eight since #704) unbound, because two questions had no decided answer:
 
 1. Which persona(s) own the console read capabilities?
 2. Does the operator-managed Console proxy `GET /api/v1/console/*`, and if
