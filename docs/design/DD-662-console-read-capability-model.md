@@ -47,8 +47,8 @@ A #662 spike verified the upstream facts before deciding:
   design/test-plan docs (DD-AF-018, DD-FLEET-017, the kubernaut#2584
   implementation plan, the #2661 test plan). No upstream persona
   definition, Helm values entry, ClusterRole, or E2E fixture binds them to
-  any persona or group. (Five capability names since #697; the fleet pair
-  lives in `pkg/apifrontend/clusterread`.)
+  any persona or group. (Capability-name count history and each name's
+  upstream home are tracked in the Operator Contract section below.)
 - Upstream authorization is per user: AF runs a `use` SAR on
   `kubernaut.ai/tools` with the capability `resourceName` as the invoking
   user (plus user-scoped local target SARs; remote reads use AF's backend
