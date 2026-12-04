@@ -3895,6 +3895,10 @@ var _ = Describe("Kubernaut Lifecycle", func() {
 				// #699 (kubernaut#2751/#2752): workflow-catalog reads.
 				"kubernaut_list_workflows",
 				"kubernaut_get_workflow",
+				// #704 (kubernaut#2772/#2775, DD-AF-021): policy-context
+				// read; kubernaut_get_audit_trail (#2749) stays persona-only
+				// (l3-audit, AC-6) and out of this role.
+				"kubernaut_read_policy_context",
 			))
 
 			By("never binding the capability role implicitly (login grants no action)")
