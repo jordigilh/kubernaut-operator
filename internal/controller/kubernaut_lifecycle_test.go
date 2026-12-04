@@ -989,7 +989,7 @@ var _ = Describe("Kubernaut Lifecycle", func() {
 			}, cm)).To(Succeed())
 			Expect(cm.Data).To(HaveKey("server.conf"))
 			Expect(cm.Data["server.conf"]).To(ContainSubstring(
-				"window.__KUBERNAUT_CONFIG__ = { enableRawThinking: false, deploymentMode: \"local\" };"),
+				"window.__KUBERNAUT_CONFIG__ = { enableRawThinking: false, deploymentMode: 'local' };"),
 				"the reconciled Console runtime configuration must hide raw thinking by default and serve local mode when fleet federation is disabled")
 
 			oauth2Config := &corev1.ConfigMap{}
@@ -1023,7 +1023,7 @@ var _ = Describe("Kubernaut Lifecycle", func() {
 			}, cm)).To(Succeed())
 			Expect(cm.Data).To(HaveKey("server.conf"))
 			Expect(cm.Data["server.conf"]).To(ContainSubstring(
-				"window.__KUBERNAUT_CONFIG__ = { enableRawThinking: false, deploymentMode: \"fleet\" };"),
+				"window.__KUBERNAUT_CONFIG__ = { enableRawThinking: false, deploymentMode: 'fleet' };"),
 				"the reconcile loop must derive the console deployment mode from spec.fleet.enabled, not just in unit-level builder construction")
 		})
 

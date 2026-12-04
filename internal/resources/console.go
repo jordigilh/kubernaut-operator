@@ -649,10 +649,13 @@ location ~* \.(js|css|png|jpg|jpeg|gif|ico|svg|woff2?|ttf|eot)$ {
 # resources directly and ignores the cluster label; in fleet mode the
 # Clusters section is visible and list reads require an explicit cluster
 # filter. The mode changes only by redeploying -- no runtime mutation path.
+# The deploymentMode value uses JavaScript single quotes because this return
+# body is a single nginx double-quoted token: an unescaped double quote would
+# terminate the token and make server.conf unparseable.
 location = /runtime-config.js {
   default_type application/javascript;
   add_header Cache-Control "no-cache, must-revalidate" always;
-  return 200 "window.__KUBERNAUT_CONFIG__ = { enableRawThinking: %t, deploymentMode: "%s" };\n";
+  return 200 "window.__KUBERNAUT_CONFIG__ = { enableRawThinking: %t, deploymentMode: '%s' };\n";
 }
 
 location / {
