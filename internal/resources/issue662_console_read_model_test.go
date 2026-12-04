@@ -75,7 +75,7 @@ var _ = Describe("Issue #662: console read capability model (DD-662)", func() {
 	})
 
 	Describe("the rendered role stays the permanent coarse model", func() {
-		It("keeps exactly one console-reader rule with the seven capabilities and no widening verbs", func() {
+		It("keeps exactly one console-reader rule with the eight capabilities and no widening verbs", func() {
 			kn := testKubernautWithAF()
 			role := ConsoleReaderClusterRole(kn)
 			Expect(role).NotTo(BeNil())
@@ -95,6 +95,11 @@ var _ = Describe("Issue #662: console read capability model (DD-662)", func() {
 				// the Console Workflows screen.
 				"kubernaut_list_workflows",
 				"kubernaut_get_workflow",
+				// #704 (kubernaut#2772/#2775, DD-AF-021): policy-context
+				// read for the Console Policy context screen; separate
+				// from the audit read (kubernaut_get_audit_trail stays
+				// persona-only, l3-audit, AC-6).
+				"kubernaut_read_policy_context",
 			))
 		})
 	})

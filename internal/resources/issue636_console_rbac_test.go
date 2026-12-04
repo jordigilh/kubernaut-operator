@@ -44,7 +44,8 @@ import (
 //     by #697 with kubernaut_list_fleet_clusters /
 //     kubernaut_get_fleet_cluster, kubernaut#2750 / DD-AF-020, and by #699
 //     with kubernaut_list_workflows / kubernaut_get_workflow,
-//     kubernaut#2751 / DD-AF-020) are the same
+//     kubernaut#2751 / DD-AF-020, and by #704 with
+//     kubernaut_read_policy_context, kubernaut#2772/#2775 / DD-AF-021) are the same
 //     kubernaut.ai/tools resource with a capability resourceName and are
 //     granted to no built-in persona; the dedicated console-reader role makes
 //     them bindable without inventing a persona mapping.
@@ -77,6 +78,11 @@ var _ = Describe("Issue #636: console direct-action RBAC audit", func() {
 		// (kubernaut#2751/#2752, DD-AF-020) — Workflows screen reads.
 		"kubernaut_list_workflows",
 		"kubernaut_get_workflow",
+		// #704: Console policy-context read contract
+		// (kubernaut#2772/#2775, DD-AF-021) — Policy context screen reads.
+		// Separate capability from the audit read (kubernaut_get_audit_trail
+		// stays persona-only, l3-audit, AC-6).
+		"kubernaut_read_policy_context",
 	}
 
 	findRole := func(roles []*rbacv1.ClusterRole, suffix string) *rbacv1.ClusterRole {
@@ -313,7 +319,7 @@ var _ = Describe("Issue #636: console direct-action RBAC audit", func() {
 	})
 
 	Describe("ConsoleReaderClusterRole", func() {
-		It("grants exactly the seven console REST read capabilities", func() {
+		It("grants exactly the eight console REST read capabilities", func() {
 			kn := testKubernautWithAF()
 			role := ConsoleReaderClusterRole(kn)
 			Expect(role).NotTo(BeNil())

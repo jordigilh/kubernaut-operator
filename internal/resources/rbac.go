@@ -880,6 +880,19 @@ func ConsoleReaderClusterRole(kn *kubernautv1alpha2.Kubernaut) *rbacv1.ClusterRo
 				// side stays honest.
 				"kubernaut_list_workflows",
 				"kubernaut_get_workflow",
+				// #704: Console policy-context read contract
+				// (kubernaut#2772/#2775, DD-AF-021) for the Console
+				// "Policy context" screen (kubernaut-console#173/#232):
+				// per-engine revision, health and capped read-only Rego
+				// disclosure over the policy ConfigMaps AF already reads.
+				// A distinct capability name by upstream decision
+				// (DD-AF-021 rule 7): reusing kubernaut_read_policy_scope
+				// would silently widen existing grants to Rego source
+				// disclosure, and policy read stays separate from audit
+				// read -- kubernaut_get_audit_trail (#2749) is
+				// intentionally persona-only (l3-audit bundle, AC-6) and
+				// stays out of this coarse role.
+				"kubernaut_read_policy_context",
 			},
 			Verbs: []string{"use"},
 		}},
