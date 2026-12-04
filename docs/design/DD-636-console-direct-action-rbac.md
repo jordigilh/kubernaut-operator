@@ -120,7 +120,7 @@ anymore; console-gate binding is an administrator-owned CRB.)
    grant may be widened to include tool or capability names.
 2. Render a new, least-privilege `console-reader` ClusterRole exposing exactly
    the console REST read capabilities (three at v1.0; five since v1.4/#697;
-   seven since v1.5/#699),
+   seven since v1.5/#699; eight since v1.6/#704),
    unbound by default. Per
    [DD-662](DD-662-console-read-capability-model.md) (v1.1) no persona ever
    owns these reads — the coarse role is the permanent model and binding is

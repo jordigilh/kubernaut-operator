@@ -93,7 +93,7 @@ A #662 spike verified the upstream facts before deciding:
    the SPA's corresponding read state — the intended deny-by-default
    behavior. The boundary is the capability SAR itself, not this role's
    bind state: an administrator may equivalently grant `use` on the
-   capability resourceNames (five since #697; seven since #699) through any other ClusterRole.
+   capability resourceNames (five since #697; seven since #699; eight since #704) through any other ClusterRole.
 
 Rejected alternatives (with reasons):
 
