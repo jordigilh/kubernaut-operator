@@ -632,7 +632,7 @@ The operator's Console NGINX configuration routes the authenticated read API
 `audit/lifecycle` (query: `correlation_id`, `limit`, `cursor`;
 kubernaut#2749, gated by
 `kubernaut_get_audit_trail` on an l3-audit-style bundle, deliberately not
-part of `console-reader`; see DD-636 row 5)) to API
+part of `console-reader`; see DD-636 row 4c and the v1.6 changelog entry)) to API
 Frontend through the same OAuth2 Proxy session used for A2A/MCP. Version
 prerequisites:
 
