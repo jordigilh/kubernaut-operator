@@ -625,8 +625,10 @@ If you don't need the standalone Console UI, omit the `console` block entirely (
 ### Console read API prerequisites (#638)
 
 The operator's Console NGINX configuration routes the authenticated read API
-(`GET /api/v1/console/policies/scope` and
-`GET /api/v1/console/inventory/managed-resources[/{resourceID}]`) to API
+(the `GET /api/v1/console/*` read endpoints — `policies/scope`,
+`inventory/managed-resources[/{resourceID}]`, `clusters[/{clusterID}]`,
+`workflows[/{workflowId}]`, `policies/context` and
+`remediation-cases[/{rr_id}[/workspace]]`; see DD-636 row 5) to API
 Frontend through the same OAuth2 Proxy session used for A2A/MCP. Version
 prerequisites:
 
@@ -909,7 +911,7 @@ in human/approver bundles only, never in the automated
 `ai-orchestrator` bundle ([DD-278](../design/DD-278-sre-approval-visibility.md),
 [#665](https://github.com/jordigilh/kubernaut-operator/issues/665)).
 
-**Console policy/inventory reads need a separate role — permanently.** The
+**Console read-projection screens need a separate role — permanently.** The
 operator renders `console-reader` (cluster-scoped), granting only the
 ten AF console read capabilities (`kubernaut_read_policy_scope`,
 `kubernaut_list_managed_resources`, `kubernaut_get_managed_resource`,
