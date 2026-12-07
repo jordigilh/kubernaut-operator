@@ -3899,6 +3899,10 @@ var _ = Describe("Kubernaut Lifecycle", func() {
 				// read; kubernaut_get_audit_trail (#2749) stays persona-only
 				// (l3-audit, AC-6) and out of this role.
 				"kubernaut_read_policy_context",
+				// #706 (kubernaut#2757/#2763): remediation-cases reads
+				// for the Console Investigations screen; read-only (AC-6).
+				"kubernaut_list_remediation_cases",
+				"kubernaut_get_remediation_case",
 			))
 
 			By("never binding the capability role implicitly (login grants no action)")

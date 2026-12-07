@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **Console Investigations read capabilities** ([#706](https://github.com/jordigilh/kubernaut-operator/issues/706)): the rendered
+  `kubernaut-console-reader` ClusterRole now grants `kubernaut_list_remediation_cases` and
+  `kubernaut_get_remediation_case` (upstream kubernaut#2763 / issue #2757), so a deployment built
+  from main renders the Console Investigations list/case screens with live data for a bound
+  principal while unbound principals keep the honest fail-closed forbidden state (AC-6). Capability-only
+  read grants: no investigative, chat or workflow-write privilege is added implicitly.
+
 ### Changed
 - **Console UX release and raw-thinking policy** ([#476](https://github.com/jordigilh/kubernaut-operator/issues/476)) now pins the
   `kubernaut-console` `1.6.0-rc23` multi-architecture image

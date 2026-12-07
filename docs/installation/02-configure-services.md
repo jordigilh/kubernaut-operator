@@ -716,7 +716,7 @@ The operator renders three user-facing ClusterRoles whenever AF is enabled
 | Role | Grants | Notes |
 |---|---|---|
 | `kubernaut-console-access` | `kubernaut.ai/console` `use` | the login gate for check (2) |
-| `kubernaut-console-reader` | `use` on the eight console read capabilities | see below |
+| `kubernaut-console-reader` | `use` on the ten console read capabilities | see below |
 | `kubernaut-console-inventory-reader` | `get`/`list` on AF's pinned 11-kind inventory allowlist | see below |
 
 Bind them with your own RBAC objects, never through the Kubernaut CR:
@@ -911,15 +911,18 @@ in human/approver bundles only, never in the automated
 
 **Console policy/inventory reads need a separate role — permanently.** The
 operator renders `console-reader` (cluster-scoped), granting only the
-eight AF console read capabilities (`kubernaut_read_policy_scope`,
+ten AF console read capabilities (`kubernaut_read_policy_scope`,
 `kubernaut_list_managed_resources`, `kubernaut_get_managed_resource`,
 `kubernaut_list_fleet_clusters`, `kubernaut_get_fleet_cluster` — the last
 two gate the Console Clusters screen's fleet-registry reads,
 kubernaut#2750/#2753 — `kubernaut_list_workflows` /
 `kubernaut_get_workflow`, which gate the Console Workflows screen's
-workflow-catalog reads, kubernaut#2751/#2752 — and
-`kubernaut_read_policy_context`, which gates the Console Policy context
-screen's two-engine policy-context read, kubernaut#2772/#2775). Per
+workflow-catalog reads, kubernaut#2751/#2752 — `kubernaut_read_policy_context`,
+which gates the Console Policy context
+screen's two-engine policy-context read, kubernaut#2772/#2775 — and
+`kubernaut_list_remediation_cases` / `kubernaut_get_remediation_case`,
+which gate the Console Investigations screens' recorded remediation-case
+reads, kubernaut#2757/#2763). Per
 [DD-662](../design/DD-662-console-read-capability-model.md) this is the
 permanent model, not a placeholder: **no documented bundle implies it and
 login never grants console reads**. Under the roles-only model, the only

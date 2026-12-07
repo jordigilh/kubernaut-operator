@@ -93,7 +93,7 @@ A #662 spike verified the upstream facts before deciding:
    the SPA's corresponding read state — the intended deny-by-default
    behavior. The boundary is the capability SAR itself, not this role's
    bind state: an administrator may equivalently grant `use` on the
-   capability resourceNames (five since #697; seven since #699; eight since #704) through any other ClusterRole.
+   capability resourceNames (five since #697; seven since #699; eight since #704; ten since #706) through any other ClusterRole.
 
 Rejected alternatives (with reasons):
 
@@ -107,7 +107,7 @@ Rejected alternatives (with reasons):
 ## Operator Contract (pinned by tests)
 
 - `ConsoleReaderClusterRole` renders exactly one rule: `use` on
-  `kubernaut.ai/tools` with the ~~three~~ ~~five~~ ~~seven~~ eight capability names
+  `kubernaut.ai/tools` with the ~~three~~ ~~five~~ ~~seven~~ ~~eight~~ ten capability names
   (amended 2026-12-02 by #697, kubernaut#2750/DD-AF-020: adds
   `kubernaut_list_fleet_clusters` / `kubernaut_get_fleet_cluster`; by
   #699, kubernaut#2751/#2752: adds `kubernaut_list_workflows` /
@@ -118,7 +118,11 @@ Rejected alternatives (with reasons):
   by #704, kubernaut#2772/#2775/DD-AF-021: adds
   `kubernaut_read_policy_context` for the Console "Policy context"
   screen — a distinct capability name so `kubernaut_read_policy_scope`
-  holders do not silently gain Rego source disclosure) — no
+  holders do not silently gain Rego source disclosure; and by #706,
+  kubernaut#2757/#2763: adds `kubernaut_list_remediation_cases` /
+  `kubernaut_get_remediation_case` for the Console Investigations
+  screens — console-specific read-only names with no dual-use
+  carve-out needed) — no
   splitting, no verb widening without a new DD
   (`issue662_console_read_model_test.go`).
 - No operator-rendered ClusterRoleBinding — persona path, custom path, or
