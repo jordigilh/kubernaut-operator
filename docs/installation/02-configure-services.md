@@ -633,11 +633,16 @@ Frontend through the same OAuth2 Proxy session used for A2A/MCP. Version
 prerequisites:
 
 - **API Frontend**: an image carrying the authenticated console read API
-  (kubernaut PR #2604, decision DD-AF-018). On older AF images the route
-  returns AF's own 404 instead of the Console SPA -- a safe failure that
-  discloses no credentials -- but the endpoints are unusable.
+  (kubernaut PR #2604, decision DD-AF-018). The newer endpoints (clusters,
+  workflows, policy context, remediation cases) additionally require an AF
+  image carrying kubernaut#2750/#2751/#2772/#2763 respectively. On older
+  AF images the route returns AF's own 404 instead of the Console SPA -- a
+  safe failure that discloses no credentials -- but the endpoints are
+  unusable.
 - **Console**: an image carrying the read client from kubernaut-console
-  issue #164. Older Console images simply do not issue these requests.
+  issue #164; the newer screens additionally require a Console image
+  carrying kubernaut-console#173/#232/#235/#171 respectively. Older
+  Console images simply do not issue these requests.
 
 The routing itself (OAuth2 Proxy session forwarding, upstream TLS
 verification, rate limiting) needs no configuration and is applied by
