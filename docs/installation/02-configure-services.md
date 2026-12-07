@@ -646,7 +646,7 @@ prerequisites:
   carrying their screens' wiring: clusters (kubernaut-console#112),
   workflows (kubernaut-console#113), policy context
   (kubernaut-console#173/#232), remediation cases
-  (kubernaut-console#235/#171). Older
+  (kubernaut-console#171/#235, workspace screen kubernaut-console#236). Older
   Console images simply do not issue these requests.
 
 The routing itself (OAuth2 Proxy session forwarding, upstream TLS

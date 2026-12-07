@@ -894,7 +894,8 @@ func ConsoleReaderClusterRole(kn *kubernautv1alpha2.Kubernaut) *rbacv1.ClusterRo
 				// stays out of this coarse role.
 				"kubernaut_read_policy_context",
 				// #706: Console remediation-cases read contract
-				// (kubernaut#2757/#2763, kubernaut-console#235/#171) for the Console
+				// (kubernaut#2757/#2763, kubernaut-console#171/#235,
+				// workspace screen kubernaut-console#236) for the Console
 				// Investigations screens: paged recorded-case list, typed
 				// case read and verified workspace relationship over the
 				// remediation cases AF already records. Read-only
