@@ -31,7 +31,7 @@ bind path below),
 ## Context & Problem
 
 DD-636 rendered the `console-reader` ClusterRole (the three AF console REST
-read capabilities — five since #697, seven since #699, eight since #704) unbound, because two questions had no decided answer:
+read capabilities — five since #697, seven since #699, eight since #704, ten since #706) unbound, because two questions had no decided answer:
 
 1. Which persona(s) own the console read capabilities?
 2. Does the operator-managed Console proxy `GET /api/v1/console/*`, and if
@@ -161,7 +161,7 @@ No new components. Documentation and pinning tests only:
 |---|---|---|---|
 | Issue #662 no implicit binding | UT | persona and derived console-access CRBs never reference console-reader; the custom path references it only on an explicit `clusterRoleName` | AC-6, CC6.3 |
 | Issue #662 explicit bind path | UT | `clusterRoleName` reference binds verbatim with the documented name | AC-3 |
-| Issue #662 coarse role shape | UT | one rule, eight capabilities (v1.6, #704), `use` only | AC-6(2) |
+| Issue #662 coarse role shape | UT | one rule, ten capabilities (v1.7, #706), `use` only | AC-6(2) |
 | IT-CONSOLE-010 | IT | after a real reconcile with persona bindings and the derived console-access CRB, no CRB in the cluster references console-reader | AC-6, CC6.3 |
 | Issue #636 suite | UT | unchanged and green (regression; controller ITs IT-CONSOLE-006/008/009 unchanged) | AC-3/AC-6 |
 

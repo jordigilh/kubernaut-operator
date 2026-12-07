@@ -35,7 +35,7 @@
 | 1.4 | 2026-12-02 | Operator Team | #697: console-reader extends to five capabilities — adds `kubernaut_list_fleet_clusters` / `kubernaut_get_fleet_cluster` (kubernaut#2750/#2753, DD-AF-020, BR-API-021) for the Console Clusters screen; `kubernaut_get_audit_trail` (kubernaut#2749) stays persona-only (l3-audit, AC-6) |
 | 1.5 | 2026-12-02 | Operator Team | #699: console-reader extends to seven capabilities — adds `kubernaut_list_workflows` / `kubernaut_get_workflow` (kubernaut#2751/#2752, DD-AF-020) for the Console Workflows screen; `kubernaut_list_workflows` is dual-use upstream (also the pre-existing MCP workflow-catalog tool name, so the bundle-separation and deny-boundary tests carve it out explicitly); AF's trusted workflow-catalog grant additionally gains the `actiontypes` read so the projection serves action-type descriptions |
 | 1.6 | 2026-12-04 | Operator Team | #704: console-reader extends to eight capabilities — adds `kubernaut_read_policy_context` (kubernaut#2772/#2775, DD-AF-021) for the Console "Policy context" screen (kubernaut-console#173/#232); a distinct capability name by upstream decision (DD-AF-021 rule 7: reusing `kubernaut_read_policy_scope` would silently widen grants to Rego source disclosure); policy read stays separate from audit read — `kubernaut_get_audit_trail` (kubernaut#2749) stays persona-only (l3-audit, AC-6). The persona-group-binding half of the #704 ask is intentionally not rendered per DD-682 roles-only: the operator renders the role only and never a user-facing ClusterRoleBinding; binding is administrator-owned, and an `l3-policy`-style persona composes documented example bundles rather than an operator-implied group |
-| 1.7 | 2026-12-06 | Operator Team | #706: console-reader extends to ten capabilities — adds `kubernaut_list_remediation_cases` / `kubernaut_get_remediation_case` (kubernaut#2757/#2763, console#235) for the Console Investigations screens (paged recorded-case list, typed case read, verified workspace relationship); capability-only read grants with no investigative, chat or workflow-write privilege riding along (BR-AUTH-001 adjacency, AC-6); the two names are console-specific and not dual-use upstream, so they stay inside the unconditional bundle-separation check |
+| 1.7 | 2026-12-06 | Operator Team | #706: console-reader extends to ten capabilities — adds `kubernaut_list_remediation_cases` / `kubernaut_get_remediation_case` (kubernaut#2757/#2763, kubernaut-console#235/#171) for the Console Investigations screens (paged recorded-case list, typed case read, verified workspace relationship); capability-only read grants with no investigative, chat or workflow-write privilege riding along (BR-AUTH-001 adjacency, AC-6); the two names are console-specific and not dual-use upstream, so they stay inside the unconditional bundle-separation check |
 
 ---
 
@@ -104,7 +104,7 @@ v1.0 and are rendered since v1.1 (Decision 6, #663).
 |---|---|---|---|
 | `console-access` | administrator-owned ClusterRoleBinding | `kubernaut.ai/console` `use` — the UI gate | Login-level only; never implies a tool |
 | ~~`tool-<persona>`~~ (removed in v1.3) | was OIDC groups from `spec.apiFrontend.rbac.roleBindings` | named tool actions | Replaced by documented example bundles administrators compose and bind |
-| `console-reader` | nothing by default | the eight console REST read capabilities (v1.6, #704) | Bind through an administrator-owned external ClusterRoleBinding (rendered name is `<ns>-console-reader`) |
+| `console-reader` | nothing by default | the ten console REST read capabilities (v1.7, #706) | Bind through an administrator-owned external ClusterRoleBinding (rendered name is `<ns>-console-reader`) |
 | `console-inventory-reader` | nothing by default | user-side local-target `get`/`list` on AF's pinned 11-kind allowlist for the inventory projection | Operator renders the role only; bind with an external CRB (cluster-wide) or namespaced RoleBinding. A namespaced binding satisfies only namespace-filtered reads (eight namespaced kinds); the default unfiltered list SAR is cluster-scoped, so the default inventory page needs a cluster-level binding (#663) |
 | `<ns>-apifrontend-inventory-read` | AF ServiceAccount | backend metadata reads for the projection | Never a user grant |
 
@@ -121,7 +121,7 @@ anymore; console-gate binding is an administrator-owned CRB.)
    grant may be widened to include tool or capability names.
 2. Render a new, least-privilege `console-reader` ClusterRole exposing exactly
    the console REST read capabilities (three at v1.0; five since v1.4/#697;
-   seven since v1.5/#699; eight since v1.6/#704),
+   seven since v1.5/#699; eight since v1.6/#704; ten since v1.7/#706),
    unbound by default. Per
    [DD-662](DD-662-console-read-capability-model.md) (v1.1) no persona ever
    owns these reads — the coarse role is the permanent model and binding is
@@ -206,7 +206,7 @@ mutation authority.
 | ID | Tier | Business behavior | Control |
 |---|---|---|---|
 | ~~Issue #636 golden persona matrix~~ (v1.3: documentation drift guard) | UT | the documented example bundles render exactly the audited tool set; drift fails loudly | AC-6 |
-| Issue #636 console-reader shape | UT | exactly eight capabilities (v1.6, #704), `use` on `tools`, cluster-scoped | AC-3 / AC-6(2) |
+| Issue #636 console-reader shape | UT | exactly ten capabilities (v1.7, #706), `use` on `tools`, cluster-scoped | AC-3 / AC-6(2) |
 | Issue #636 allow/deny boundary | UT | capabilities allowed; `kubernaut_approve`, remediation, unnamed tools, `console` gate, non-`use` verbs denied | AC-3, ASVS V4.1.1 |
 | Issue #636 no implicit capability | UT | no documented bundle holds a console read capability, except the dual-use `kubernaut_list_workflows` (kubernaut#2751, #699 — also the pre-existing MCP workflow-catalog tool name) | AC-6, CC6.3 |
 | IT-CONSOLE-006 | IT | role rendered and left unbound after a real reconcile | AC-2 / CC6.1 |
