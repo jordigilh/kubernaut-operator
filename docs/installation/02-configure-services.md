@@ -627,8 +627,11 @@ If you don't need the standalone Console UI, omit the `console` block entirely (
 The operator's Console NGINX configuration routes the authenticated read API
 (the `GET /api/v1/console/*` read endpoints — `policies/scope`,
 `inventory/managed-resources[/{resourceID}]`, `clusters[/{clusterID}]`,
-`workflows[/{workflowId}]`, `policies/context` and
-`remediation-cases[/{rr_id}[/workspace]]`; see DD-636 row 5) to API
+`workflows[/{workflowId}]`, `policies/context`,
+`remediation-cases[/{rr_id}[/workspace]]`, and the persona-only
+`audit/lifecycle[/{correlationId}]` (kubernaut#2749, gated by
+`kubernaut_get_audit_trail` on an l3-audit-style bundle, deliberately not
+part of `console-reader`; see DD-636 row 5)) to API
 Frontend through the same OAuth2 Proxy session used for A2A/MCP. Version
 prerequisites:
 
@@ -637,7 +640,7 @@ prerequisites:
   additionally require an AF image carrying the merged implementation PRs:
   clusters (kubernaut#2750, PR #2753), workflows (kubernaut#2751, PR
   #2752), policy context (kubernaut#2772, PR #2775), remediation cases
-  (kubernaut#2757, PR #2763). On older
+  (kubernaut#2757, PR #2763), audit lifecycle (kubernaut#2749). On older
   AF images the route returns AF's own 404 instead of the Console SPA -- a
   safe failure that discloses no credentials -- but the endpoints are
   unusable.
@@ -646,7 +649,8 @@ prerequisites:
   carrying their screens' wiring: clusters (kubernaut-console#112),
   workflows (kubernaut-console#113), policy context
   (kubernaut-console#173/#232), remediation cases
-  (kubernaut-console#171/#235, workspace screen kubernaut-console#236). Older
+  (kubernaut-console#171/#235, workspace screen kubernaut-console#236),
+  audit lifecycle (kubernaut-console#114). Older
   Console images simply do not issue these requests.
 
 The routing itself (OAuth2 Proxy session forwarding, upstream TLS
