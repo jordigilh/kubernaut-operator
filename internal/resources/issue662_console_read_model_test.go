@@ -75,7 +75,7 @@ var _ = Describe("Issue #662: console read capability model (DD-662)", func() {
 	})
 
 	Describe("the rendered role stays the permanent coarse model", func() {
-		It("keeps exactly one console-reader rule with the eight capabilities and no widening verbs", func() {
+		It("keeps exactly one console-reader rule with the ten capabilities and no widening verbs", func() {
 			kn := testKubernautWithAF()
 			role := ConsoleReaderClusterRole(kn)
 			Expect(role).NotTo(BeNil())
@@ -100,6 +100,11 @@ var _ = Describe("Issue #662: console read capability model (DD-662)", func() {
 				// from the audit read (kubernaut_get_audit_trail stays
 				// persona-only, l3-audit, AC-6).
 				"kubernaut_read_policy_context",
+				// #706 (kubernaut#2757/#2763): remediation-cases reads
+				// for the Console Investigations screen; read-only, no
+				// investigative or workflow-write privilege (AC-6).
+				"kubernaut_list_remediation_cases",
+				"kubernaut_get_remediation_case",
 			))
 		})
 	})
