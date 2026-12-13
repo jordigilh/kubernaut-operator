@@ -31,7 +31,7 @@ bind path below),
 ## Context & Problem
 
 DD-636 rendered the `console-reader` ClusterRole (the three AF console REST
-read capabilities — five since #697, seven since #699, eight since #704) unbound, because two questions had no decided answer:
+read capabilities — five since #697, seven since #699, eight since #704, ten since #706) unbound, because two questions had no decided answer:
 
 1. Which persona(s) own the console read capabilities?
 2. Does the operator-managed Console proxy `GET /api/v1/console/*`, and if
@@ -93,7 +93,7 @@ A #662 spike verified the upstream facts before deciding:
    the SPA's corresponding read state — the intended deny-by-default
    behavior. The boundary is the capability SAR itself, not this role's
    bind state: an administrator may equivalently grant `use` on the
-   capability resourceNames (five since #697; seven since #699; eight since #704) through any other ClusterRole.
+   capability resourceNames (five since #697; seven since #699; eight since #704; ten since #706) through any other ClusterRole.
 
 Rejected alternatives (with reasons):
 
@@ -107,7 +107,7 @@ Rejected alternatives (with reasons):
 ## Operator Contract (pinned by tests)
 
 - `ConsoleReaderClusterRole` renders exactly one rule: `use` on
-  `kubernaut.ai/tools` with the ~~three~~ ~~five~~ ~~seven~~ eight capability names
+  `kubernaut.ai/tools` with the ~~three~~ ~~five~~ ~~seven~~ ~~eight~~ ten capability names
   (amended 2026-12-02 by #697, kubernaut#2750/DD-AF-020: adds
   `kubernaut_list_fleet_clusters` / `kubernaut_get_fleet_cluster`; by
   #699, kubernaut#2751/#2752: adds `kubernaut_list_workflows` /
@@ -118,7 +118,11 @@ Rejected alternatives (with reasons):
   by #704, kubernaut#2772/#2775/DD-AF-021: adds
   `kubernaut_read_policy_context` for the Console "Policy context"
   screen — a distinct capability name so `kubernaut_read_policy_scope`
-  holders do not silently gain Rego source disclosure) — no
+  holders do not silently gain Rego source disclosure; and by #706,
+  kubernaut#2757/#2763: adds `kubernaut_list_remediation_cases` /
+  `kubernaut_get_remediation_case` for the Console Investigations
+  screens — console-specific read-only names with no dual-use
+  carve-out needed) — no
   splitting, no verb widening without a new DD
   (`issue662_console_read_model_test.go`).
 - No operator-rendered ClusterRoleBinding — persona path, custom path, or
@@ -157,7 +161,7 @@ No new components. Documentation and pinning tests only:
 |---|---|---|---|
 | Issue #662 no implicit binding | UT | persona and derived console-access CRBs never reference console-reader; the custom path references it only on an explicit `clusterRoleName` | AC-6, CC6.3 |
 | Issue #662 explicit bind path | UT | `clusterRoleName` reference binds verbatim with the documented name | AC-3 |
-| Issue #662 coarse role shape | UT | one rule, eight capabilities (v1.6, #704), `use` only | AC-6(2) |
+| Issue #662 coarse role shape | UT | one rule, ten capabilities (v1.7, #706), `use` only | AC-6(2) |
 | IT-CONSOLE-010 | IT | after a real reconcile with persona bindings and the derived console-access CRB, no CRB in the cluster references console-reader | AC-6, CC6.3 |
 | Issue #636 suite | UT | unchanged and green (regression; controller ITs IT-CONSOLE-006/008/009 unchanged) | AC-3/AC-6 |
 

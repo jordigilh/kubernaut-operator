@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **Console Investigations read capabilities** ([#706](https://github.com/jordigilh/kubernaut-operator/issues/706)): the rendered
+  `kubernaut-console-reader` ClusterRole now grants `kubernaut_list_remediation_cases` and
+  `kubernaut_get_remediation_case` (upstream kubernaut#2757/#2763), so the Console
+  Investigations list/case screens render live data for a principal holding those
+  capabilities — whether through a console-reader binding or any other ClusterRole
+  granting them, since AF authorizes the capability, not the binding — provided the
+  Console and API Frontend images carry the Investigations screens and
+  remediation-cases endpoints (see the image prerequisites in
+  `docs/installation/02-configure-services.md#console-read-api-prerequisites-638`; older
+  API Frontend images return their own 404 and older Console images do not issue the
+  requests). On images that carry the screens, principals lacking the capabilities keep
+  the Console's honest fail-closed forbidden state (AC-6). Capability-only read grants:
+  no investigative, chat or workflow-write privilege is added implicitly.
+
 ### Changed
 - **Console UX release and raw-thinking policy** ([#476](https://github.com/jordigilh/kubernaut-operator/issues/476)) now pins the
   `kubernaut-console` `1.6.0-rc23` multi-architecture image
