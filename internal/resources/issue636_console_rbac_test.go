@@ -45,7 +45,9 @@ import (
 //     kubernaut_get_fleet_cluster, kubernaut#2750 / DD-AF-020, and by #699
 //     with kubernaut_list_workflows / kubernaut_get_workflow,
 //     kubernaut#2751 / DD-AF-020, and by #704 with
-//     kubernaut_read_policy_context, kubernaut#2772/#2775 / DD-AF-021) are the same
+//     kubernaut_read_policy_context, kubernaut#2772/#2775 / DD-AF-021, and
+//     by #706 with kubernaut_list_remediation_cases /
+//     kubernaut_get_remediation_case, kubernaut#2757/#2763) are the same
 //     kubernaut.ai/tools resource with a capability resourceName and are
 //     granted to no built-in persona; the dedicated console-reader role makes
 //     them bindable without inventing a persona mapping.
@@ -83,6 +85,13 @@ var _ = Describe("Issue #636: console direct-action RBAC audit", func() {
 		// Separate capability from the audit read (kubernaut_get_audit_trail
 		// stays persona-only, l3-audit, AC-6).
 		"kubernaut_read_policy_context",
+		// #706: Console remediation-cases read contract
+		// (kubernaut#2757/#2763) — Investigations screen reads: typed case
+		// read + verified workspace relationship over recorded remediation
+		// cases. Read-only; no investigative, chat or workflow-write
+		// privilege rides along (BR-AUTH-001 adjacency, AC-6).
+		"kubernaut_list_remediation_cases",
+		"kubernaut_get_remediation_case",
 	}
 
 	findRole := func(roles []*rbacv1.ClusterRole, suffix string) *rbacv1.ClusterRole {
@@ -319,7 +328,7 @@ var _ = Describe("Issue #636: console direct-action RBAC audit", func() {
 	})
 
 	Describe("ConsoleReaderClusterRole", func() {
-		It("grants exactly the eight console REST read capabilities", func() {
+		It("grants exactly the ten console REST read capabilities", func() {
 			kn := testKubernautWithAF()
 			role := ConsoleReaderClusterRole(kn)
 			Expect(role).NotTo(BeNil())
