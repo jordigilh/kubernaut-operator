@@ -44,10 +44,10 @@ func testKubernautWithConsole() *kubernautv1alpha2.Kubernaut {
 // nginxLocationBlock extracts the named location block from a rendered
 // server.conf so assertions can be scoped to that block rather than the
 // whole file. It terminates at the first "\n}\n" and assumes the location
-// blocks contain no multi-line nested braces (the only inner brace,
-// limit_except GET { deny all; }, is single-line). Returns "" when the
-// marker is absent; callers must assert non-emptiness so a renamed marker
-// fails loudly.
+// blocks contain no multi-line nested braces (the only inner braces,
+// limit_except GET { deny all; } and limit_except POST { deny all; }, are
+// single-line). Returns "" when the marker is absent; callers must assert
+// non-emptiness so a renamed marker fails loudly.
 func nginxLocationBlock(serverConf, marker string) string {
 	start := strings.Index(serverConf, marker)
 	if start < 0 {
@@ -884,6 +884,82 @@ var _ = Describe("Console Resources", func() {
 			Expect(block).NotTo(ContainSubstring(`proxy_set_header Authorization`),
 				"the /.well-known/ location must not gain an Authorization rewrite; "+
 					"it serves public discovery documents without credential forwarding")
+		})
+
+		It("UT-CN-668-004 [AC-6, CC6.1]: the investigation cancellation location clears the raw access token and forged identity headers toward AF without changing proxying (#710)", func() {
+			block := requireLocationBlock("location ^~ /api/v1/console/investigations/ {")
+			assertClearedTowardAF("the investigation cancellation location", block)
+			// Regression guards: the #710 POST-only boundary and the bounded
+			// read timeout must survive the hygiene pass (#668 changes
+			// headers only).
+			Expect(block).To(ContainSubstring("limit_except POST { deny all; }"),
+				"the cancellation location must stay POST-only at the proxy boundary")
+			Expect(block).To(ContainSubstring("proxy_read_timeout 30s;"),
+				"the cancellation location must keep its bounded read timeout")
+		})
+	})
+
+	Context("ConsoleNginxConfigMap investigation cancellation proxy (#710)", func() {
+		// Extract the /api/v1/console/investigations/ location block so
+		// assertions are scoped to it rather than to the whole server.conf
+		// (a whole-file ContainSubstring would be vacuous: the read location
+		// already carries limit_except GET { deny all; } and the /mcp
+		// location already carries proxy_read_timeout 30s;).
+		investigationsBlock := func() string {
+			serverConf := ConsoleNginxConfigMap(testKubernautWithConsole()).Data["server.conf"]
+			return nginxLocationBlock(serverConf, "location ^~ /api/v1/console/investigations/ {")
+		}
+
+		It("UT-CN-710-001 [AC-3, AC-6, CC6.1; ASVS v5.0.0-V4.1.1]: routes the browser-safe cancellation POST to AF with the full request path preserved", func() {
+			block := investigationsBlock()
+			Expect(block).NotTo(BeEmpty(), "server.conf must contain a location ^~ /api/v1/console/investigations/ block")
+			// Bare proxy_pass (no URI part) so NGINX forwards the original
+			// /api/v1/console/investigations/{rr_id}/cancel path unchanged.
+			Expect(block).To(ContainSubstring(
+				fmt.Sprintf("proxy_pass https://%s.%s.svc:%d;\n", ComponentAPIFrontend, testSystemNamespace, PortHTTPS)),
+				"the cancellation location must proxy_pass to the AF upstream without a URI part")
+			Expect(block).NotTo(ContainSubstring("try_files"),
+				"the cancellation POST must never fall through to the SPA: a POST to a static file is a 405 and the cancellation is silently lost, leaving the up-to-30-minute dead-session window kubernaut#2370 closed")
+		})
+
+		It("UT-CN-710-002 [AC-3, CC6.3; ASVS v5.0.0-V4.1.1]: restricts the cancellation location to POST requests", func() {
+			block := investigationsBlock()
+			Expect(block).NotTo(BeEmpty())
+			Expect(block).To(ContainSubstring("limit_except POST { deny all; }"),
+				"the cancellation boundary must be POST-only at the proxy boundary, mirroring AF's Go 1.22 method-pattern registration (kubernaut#2370)")
+		})
+
+		It("UT-CN-710-003 [SI-4, CC6.1]: applies the shared api rate-limit zone with a bounded read timeout", func() {
+			block := investigationsBlock()
+			Expect(block).NotTo(BeEmpty())
+			Expect(block).To(ContainSubstring("limit_req zone=api burst=20 nodelay;"),
+				"the single pagehide cancellation POST must share the api rate-limit zone, matching the console repo's standalone deploy copies (kubernaut-console#348)")
+			Expect(block).To(ContainSubstring("proxy_read_timeout 30s;"),
+				"the upstream route has its own bounded write deadline (kubernaut#2370), so a 30s proxy_read_timeout suffices and holds no connection open longer")
+		})
+
+		It("UT-CN-710-004 [SC-8; ASVS v5.0.0-V14.4.4]: the cancellation location inherits AF upstream TLS verification", func() {
+			block := investigationsBlock()
+			Expect(block).NotTo(BeEmpty())
+			// proxy_ssl_verify/proxy_ssl_trusted_certificate are server-level
+			// and inherited by every location; the new block must not override
+			// them (which would require re-declaring them locally).
+			Expect(block).NotTo(ContainSubstring("proxy_ssl_verify off"))
+			Expect(block).NotTo(ContainSubstring("proxy_ssl_trusted_certificate"))
+		})
+
+		It("UT-CN-710-005 [AC-3, CC6.3]: the console read location stays read-only and distinct (negative)", func() {
+			serverConf := ConsoleNginxConfigMap(testKubernautWithConsole()).Data["server.conf"]
+			readBlock := nginxLocationBlock(serverConf, "location ^~ /api/v1/console/ {")
+			Expect(readBlock).NotTo(BeEmpty(), "server.conf must still contain the read location")
+			Expect(readBlock).To(ContainSubstring("limit_except GET { deny all; }"),
+				"the read location must stay GET/HEAD-only: the cancellation exemption lives only in its own longest-prefix location")
+			// Longest-prefix precedence: both markers must resolve to distinct
+			// blocks (the extractor terminates at the first "\n}\n").
+			cancelBlock := investigationsBlock()
+			Expect(cancelBlock).NotTo(BeEmpty())
+			Expect(readBlock).NotTo(Equal(cancelBlock),
+				"the read and cancellation markers must extract distinct blocks")
 		})
 	})
 
