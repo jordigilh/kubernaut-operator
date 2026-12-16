@@ -552,6 +552,28 @@ var _ = Describe("Console Resources", func() {
 			kn := testKubernautWithConsole()
 			serverConf := ConsoleNginxConfigMap(kn).Data["server.conf"]
 
+			// Regression guard for the server-level set itself: the location
+			// re-declarations below must never become the only source of
+			// these headers. If the server-level %s substitution ever
+			// dropped the set, auth-protected surfaces (SPA, /mcp, /a2a/)
+			// would silently lose CSP/HSTS while location-scoped tests
+			// still pass.
+			serverLevel := serverConf
+			if first := strings.Index(serverConf, "location "); first >= 0 {
+				serverLevel = serverConf[:first]
+			}
+			for _, header := range []string{
+				"Content-Security-Policy",
+				`X-Content-Type-Options "nosniff" always;`,
+				`X-Frame-Options "DENY" always;`,
+				`Referrer-Policy "strict-origin-when-cross-origin" always;`,
+				`Permissions-Policy "camera=(), microphone=(), geolocation=()" always;`,
+				`Strict-Transport-Security "max-age=31536000; includeSubDomains" always;`,
+			} {
+				Expect(serverLevel).To(ContainSubstring(header),
+					"the server-level security-header set must remain before the first location block")
+			}
+
 			// #713: nginx add_header inheritance stops at the first location
 			// defining its own add_header, so any security header not repeated
 			// inside a location is silently dropped on that surface. Both asset

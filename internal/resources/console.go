@@ -600,13 +600,15 @@ func consoleMCPProxyLocation(afURL string) string {
 // at server level. nginx add_header inheritance stops at the first location
 // that defines its own add_header, so every location adding any header must
 // re-declare the full set or its responses silently drop the rest (#713; the
-// public asset locations are the current re-declaration sites).
-const consoleSecurityHeaderDirectives = `add_header Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; img-src 'self' data:; connect-src 'self'; font-src 'self' https://fonts.gstatic.com; frame-ancestors 'none'; base-uri 'self'; form-action 'self'" always;
-add_header X-Content-Type-Options "nosniff" always;
-add_header X-Frame-Options "DENY" always;
-add_header Referrer-Policy "strict-origin-when-cross-origin" always;
-add_header Permissions-Policy "camera=(), microphone=(), geolocation=()" always;
-add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;`
+// public asset locations are the current re-declaration sites). Lines are
+// two-space indented so the block reads uniformly inside location bodies;
+// nginx ignores indentation.
+const consoleSecurityHeaderDirectives = `  add_header Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; img-src 'self' data:; connect-src 'self'; font-src 'self' https://fonts.gstatic.com; frame-ancestors 'none'; base-uri 'self'; form-action 'self'" always;
+  add_header X-Content-Type-Options "nosniff" always;
+  add_header X-Frame-Options "DENY" always;
+  add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+  add_header Permissions-Policy "camera=(), microphone=(), geolocation=()" always;
+  add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;`
 
 // consoleAssetsNginxLocation renders the NGINX location for the immutable,
 // content-hashed /assets/ build artifacts. oauth2-proxy exempts ^/assets/ from
@@ -640,10 +642,9 @@ func consoleStaticFileExtensionsNginxLocation() string {
 func consoleStaticAssetNginxLocation(matcher string) string {
 	return fmt.Sprintf(`location %s {
   add_header Cache-Control "public, max-age=31536000, immutable";
-  %s
+%s
   try_files $uri =404;
-}
-`, matcher, consoleSecurityHeaderDirectives)
+}`, matcher, consoleSecurityHeaderDirectives)
 }
 
 // consoleNginxServerConf returns the server-level nginx directives: security
