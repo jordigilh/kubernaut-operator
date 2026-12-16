@@ -116,6 +116,13 @@ business-level journey end to end against the real AF:
   AF's own response status.
 - The console's pagehide beacon itself (kubernaut-console#348, already
   merged and covered by the console repo's tests).
+- Network-level access to the Console NGINX listener: NGINX trusts the
+  `X-Forwarded-Access-Token` that oauth2-proxy injects, and does not itself
+  verify the request traversed the sidecar; AF remains the authoritative
+  token validator and authorizer on every AF-proxied location (`/a2a/`,
+  `/mcp`, the read API, and this route alike — merge-base parity). Console
+  ingress/network policy is an administrator concern
+  (ADR-PLATFORM-003).
 - E2E on a live OCP cluster (`test/e2e`): the opt-in Kind qualification
   lane provides the proxy-level evidence; full OCP qualification belongs to
   upstream/release validation.
