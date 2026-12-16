@@ -499,11 +499,11 @@ func init() {
 					"the boundary-denial response must still be readable end to end")
 
 				// Unauthenticated cancellation must be denied by the OAuth2
-				// Proxy sign-in flow before AF. The qualification client does
-				// not follow redirects, so the denial is observable as a
-				// redirect into the OAuth2 Proxy's own /oauth2/ flow — an
-				// AF-owned answer would be a JSON problem detail, which the
-				// assertions above and below rule out.
+				// Proxy before AF. The qualification client does not follow
+				// redirects, so the denial surfaces either as a redirect into
+				// the OAuth2 Proxy's own /oauth2/ flow or as its own 401/403
+				// error page — never AF's problem+json, which the assertions
+				// below reject.
 				unauthenticatedClient := qualificationHTTPClient(fixtureCA, adapter)
 				unauthResponse, unauthErr := qualificationRequestURL(ctx, unauthenticatedClient, http.MethodPost,
 					cancelPath, nil, map[string]string{"Authorization": "Bearer forged-token"})
@@ -528,8 +528,8 @@ func init() {
 					Passed: true,
 					Detail: "the browser-safe investigation cancellation POST reached AF's own cancellation handler " +
 						"(JSON problem detail or idempotent result; forged identity never reflected); GET was denied " +
-						"at the nginx boundary; unauthenticated cancellation was redirected into the OAuth2 Proxy " +
-						"sign-in flow before AF",
+						"at the nginx boundary; unauthenticated cancellation was denied by the OAuth2 Proxy " +
+						"(sign-in-flow redirect or its own error page) before AF",
 				}
 			})
 
