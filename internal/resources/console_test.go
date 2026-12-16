@@ -943,9 +943,14 @@ var _ = Describe("Console Resources", func() {
 			Expect(block).NotTo(BeEmpty())
 			// proxy_ssl_verify/proxy_ssl_trusted_certificate are server-level
 			// and inherited by every location; the new block must not override
-			// them (which would require re-declaring them locally).
+			// them (which would require re-declaring them locally). Pin the
+			// inheritance premise itself: the server level must still enable
+			// verification.
 			Expect(block).NotTo(ContainSubstring("proxy_ssl_verify off"))
 			Expect(block).NotTo(ContainSubstring("proxy_ssl_trusted_certificate"))
+			serverConf := ConsoleNginxConfigMap(testKubernautWithConsole()).Data["server.conf"]
+			Expect(serverConf).To(ContainSubstring("proxy_ssl_verify on;"),
+				"the server level must enable AF upstream TLS verification for the cancellation location to inherit")
 		})
 
 		It("UT-CN-710-005 [AC-3, CC6.3]: the console read location stays read-only and distinct (negative)", func() {

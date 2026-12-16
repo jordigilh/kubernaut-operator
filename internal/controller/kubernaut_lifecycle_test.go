@@ -1075,7 +1075,7 @@ var _ = Describe("Kubernaut Lifecycle", func() {
 			}, timeout, interval).ShouldNot(Equal(updatedHash), "disabling raw thinking must roll the Console pod again")
 		})
 
-		It("IT-CN-638-001 [CM-3, AC-3, AC-6, CC6.1/CC6.3; ASVS V4.1.1/V4.2.1]: console API location is reconciled and restored on drift (extended by #668: IT-CN-668-001 AF header hygiene)", func() {
+		It("IT-CN-638-001 [CM-3, AC-3, AC-6, CC6.1/CC6.3; ASVS V4.1.1/V4.2.1]: console API location is reconciled and restored on drift (extended by #668: IT-CN-668-001 AF header hygiene; extended by #710: investigation cancellation location)", func() {
 			createBYOSecrets(ctx)
 			cr := newMinimalCR()
 			t := true
