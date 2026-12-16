@@ -499,37 +499,36 @@ func init() {
 					"the boundary-denial response must still be readable end to end")
 
 				// Unauthenticated cancellation must be denied by the OAuth2
-				// Proxy before AF. The qualification client does not follow
-				// redirects, so the denial surfaces either as a redirect into
-				// the OAuth2 Proxy's own /oauth2/ flow or as its own 401/403
-				// error page — never AF's problem+json, which the assertions
-				// below reject.
+				// Proxy before AF. The request carries no credentials, and
+				// the qualification client does not follow redirects, so the
+				// denial surfaces as the proxy's redirect into its own
+				// /oauth2/ sign-in flow — the same flow the suite's login
+				// walk starts from. Any AF-owned answer (JSON problem detail)
+				// or infrastructure error fails the assertions below.
 				unauthenticatedClient := qualificationHTTPClient(fixtureCA, adapter)
 				unauthResponse, unauthErr := qualificationRequestURL(ctx, unauthenticatedClient, http.MethodPost,
-					cancelPath, nil, map[string]string{"Authorization": "Bearer forged-token"})
+					cancelPath, nil, nil)
 				Expect(unauthErr).NotTo(HaveOccurred())
 				Expect(unauthResponse.StatusCode).To(BeElementOf(
 					http.StatusMovedPermanently, http.StatusFound, http.StatusSeeOther,
-					http.StatusTemporaryRedirect, http.StatusUnauthorized, http.StatusForbidden),
-					"unauthenticated cancellation must be denied at the OAuth2 Proxy boundary, not answered by AF")
-				if unauthResponse.StatusCode >= 300 && unauthResponse.StatusCode < 400 {
-					Expect(unauthResponse.Header.Get("Location")).To(ContainSubstring("/oauth2/"),
-						"the redirect must target the OAuth2 Proxy sign-in flow, proving the denial happened at the sidecar")
-				} else {
-					Expect(unauthResponse.Header.Get("Content-Type")).NotTo(ContainSubstring("problem+json"),
-						"a non-redirect denial must be the OAuth2 Proxy's error page, never AF's problem detail")
-				}
+					http.StatusTemporaryRedirect, http.StatusPermanentRedirect),
+					"unauthenticated cancellation must be denied by the OAuth2 Proxy sign-in redirect, not answered by AF")
+				Expect(unauthResponse.Header.Get("Location")).To(ContainSubstring("/oauth2/"),
+					"the redirect must target the OAuth2 Proxy sign-in flow, proving the denial happened at the sidecar")
+				Expect(unauthResponse.Header.Get("Content-Type")).NotTo(ContainSubstring("json"),
+					"the redirect response must be the proxy's own, never AF's JSON")
 				unauthBody, unauthBodyErr := qualificationResponseBody(unauthResponse)
 				Expect(unauthBodyErr).NotTo(HaveOccurred(),
 					"the unauthenticated denial response must still be readable end to end")
-				Expect(strings.ToLower(unauthBody)).NotTo(ContainSubstring("forged-token"))
+				Expect(strings.ToLower(unauthBody)).NotTo(ContainSubstring("problem"),
+					"an AF problem detail must never reach an unauthenticated caller")
 
 				evidence.Results[qualificationCancelResultID] = qualificationResult{
 					Passed: true,
 					Detail: "the browser-safe investigation cancellation POST reached AF's own cancellation handler " +
 						"(JSON problem detail or idempotent result; forged identity never reflected); GET was denied " +
 						"at the nginx boundary; unauthenticated cancellation was denied by the OAuth2 Proxy " +
-						"(sign-in-flow redirect or its own error page) before AF",
+						"sign-in-flow redirect before AF",
 				}
 			})
 
