@@ -44,8 +44,8 @@ effect on deployed lanes; no redeploy was performed in scope.
 |---|---|---|
 | FedRAMP/NIST AC-6 (least privilege) | The exemption covers only immutable, content-hashed static artifacts; every route carrying session, configuration, or API data stays behind authentication. | `UT-CD-363-001` (anchoring + protected-path negative scan); `IT-CL-363` |
 | FedRAMP/NIST SC-7 (boundary protection) | The widened unauthenticated surface cannot reach protected routes: ambiguous-path traversal attempts are declined by oauth2-proxy, and nginx `^~ /assets/` 404s missing files instead of falling back to the SPA shell. | `UT-CN-363-002`; live probe evidence below |
-| SOC 2 CC6.1 | Access restrictions are enforced at the trusted proxy boundary: unauthenticated `/index.html` and `/runtime-config.js` still redirect to the OIDC login. | `IT-CL-363`; live probe evidence |
-| OWASP ASVS v5.0.0 V2.2.1 (authentication coverage) | Static asset exemptions are anchored path regexes matched against the decoded path; no method prefixes are present, so no accidental all-method exemptions beyond the intended paths. | `UT-CD-363-001`; `IT-CL-363` |
+| SOC 2 CC6.1 | Access restrictions are enforced at the trusted proxy boundary: the rendered proxy config carries only the two anchored exemptions, and unauthenticated `/index.html` and `/runtime-config.js` requests still redirect to the OIDC login (redirect behavior proven by the live probes, §5). | `IT-CL-363`; live probe evidence (§5) |
+| OWASP ASVS v5.0.0 V2.2.1 (authentication coverage) | Static asset exemptions are anchored path regexes matched against the decoded path. The path-only form intentionally applies to all methods; both exempted paths are served by nginx as static files, so method scope carries no risk beyond the anchored paths. | `UT-CD-363-001`; `IT-CL-363` |
 | OWASP ASVS v5.0.0 V14.4.4 / V3.3.1 (header hygiene on public responses) | Publicly served asset responses retain `X-Content-Type-Options: nosniff` despite nginx add_header inheritance rules. | `UT-CN-363-002` |
 | SOC 2 CC6.3 (configuration reviewed and evidenced) | The rendered alpha-config plus legacy flags are accepted by the pinned oauth2-proxy version (`--config-test`), and the rendered nginx configuration parses (`nginx -t`). | Live probe evidence below |
 
@@ -70,8 +70,9 @@ authorization, SOC 2 attestation, or OWASP ASVS conformance claims.
 
 - `IT-CL-363`: reconciling an enabled Console CR renders the Deployment
   with both `--skip-auth-route` args (wiring proof through
-  `KubernautReconciler`), with the anchoring and protected-path negative
-  scan re-asserted on the live object.
+  `KubernautReconciler`), with a partial protected-path scan
+  (`runtime-config`, `index.html`) re-asserted on the live object; the full
+  protected-path scan lives in `UT-CD-363-001`.
 
 ### E2E / qualification
 

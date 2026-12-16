@@ -514,7 +514,7 @@ var _ = Describe("Console Resources", func() {
 			Expect(serverConf).To(ContainSubstring("Permissions-Policy"))
 		})
 
-		It("UT-CN-363-002 [SC-7, AC-6, CC6.1; ASVS v5.0.0-V2.2.1]: serves /assets/ without the SPA fallback so the auth exemption cannot leak index.html", func() {
+		It("UT-CN-363-002 [SC-7, AC-6, CC6.1; ASVS v5.0.0-V2.2.1, V14.4.4, V3.3.1]: serves /assets/ without the SPA fallback so the auth exemption cannot leak index.html", func() {
 			kn := testKubernautWithConsole()
 			cm := ConsoleNginxConfigMap(kn)
 
@@ -540,6 +540,7 @@ var _ = Describe("Console Resources", func() {
 			regexStart := strings.Index(serverConf, `location ~* \.(js|css|png|jpg|jpeg|gif|ico|svg|woff2?|ttf|eot)$ {`)
 			Expect(regexStart).To(BeNumerically(">", -1), "server.conf must contain the static-asset regex location")
 			regexEnd := strings.Index(serverConf[regexStart:], "}")
+			Expect(regexEnd).To(BeNumerically(">", -1))
 			regexBlock := serverConf[regexStart : regexStart+regexEnd]
 			Expect(regexBlock).To(ContainSubstring(`X-Content-Type-Options "nosniff"`))
 		})

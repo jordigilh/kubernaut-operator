@@ -7,12 +7,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Fixed
-- **Console static asset authentication exemption** ([kubernaut-console#363](https://github.com/jordigilh/kubernaut-console/issues/363)): the Console oauth2-proxy
-  now exempts the immutable, content-hashed `/assets/` build artifacts and the favicon from authentication. Previously an expired session cookie made the
-  proxy serve the login redirect in place of CSS/JS, silently breaking rendering. nginx additionally serves `/assets/` without the SPA fallback (missing files
-  return 404), so the exemption cannot leak the SPA shell. `index.html`, `runtime-config.js`, and all API/A2A/MCP routes stay authentication-protected.
-
 ### Changed
 - **Console UX release and raw-thinking policy** ([#476](https://github.com/jordigilh/kubernaut-operator/issues/476)) now pins the
   `kubernaut-console` `1.6.0-rc23` multi-architecture image
@@ -28,6 +22,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the Fleet Metadata Cache API.
 
 ### Fixed
+- **Console static asset authentication exemption** ([kubernaut-console#363](https://github.com/jordigilh/kubernaut-console/issues/363)): the Console oauth2-proxy
+  now exempts the immutable, content-hashed `/assets/` build artifacts and the favicon from authentication. Previously an expired session cookie made the
+  proxy serve the login redirect in place of CSS/JS, silently breaking rendering. nginx additionally serves `/assets/` without the SPA fallback (missing files
+  return 404), so the exemption cannot leak the SPA shell. `index.html`, `runtime-config.js`, and all API/A2A/MCP routes stay authentication-protected.
 - **AuthWebhook webhook caBundle convergence** ([kubernaut#2759](https://github.com/jordigilh/kubernaut/issues/2759)): in `cert-manager` (provisioning) and
   `manual` TLS modes the operator now bootstraps empty `clientConfig.caBundle` entries on the AuthWebhook
   Mutating/ValidatingWebhookConfigurations from the `authwebhook-tls` Secret's own `ca.crt` (verified to sign the
