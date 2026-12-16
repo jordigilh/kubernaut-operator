@@ -540,6 +540,53 @@ func consoleAPIProxyLocation(afURL string) string {
 `, afURL)
 }
 
+// consoleInvestigationCancelProxyLocation renders the NGINX location that
+// routes the browser-safe interactive-investigation cancellation
+// (#710, kubernaut-console#348 / ADR-013) to API Frontend
+// (kubernaut#2370: POST /api/v1/console/investigations/{rr_id}/cancel).
+// The console issues a body-less keepalive POST on pagehide, same-origin
+// behind oauth2-proxy; without this location the POST is denied by the read
+// location's GET-only boundary (or would fall into the SPA fallback as a
+// 405), so the cancellation is silently lost and the session waits for KA
+// inactivity reclamation -- the up-to-30-minute dead-session window
+// kubernaut#2370 was built to close.
+//
+// The ^~ prefix is deliberately longer than the read location's
+// /api/v1/console/ prefix: nginx picks the longest matching ^~ prefix
+// regardless of declaration order, and ^~ suppresses the static-asset
+// regex, so rr_ids that look like filenames (e.g. .../rr.foo.js/cancel)
+// cannot be hijacked. The bare proxy_pass (no URI part) preserves the
+// complete request path. Authorization is forwarded from the OAuth2
+// Proxy-injected X-Forwarded-Access-Token only, and the raw token plus the
+// client-forgeable X-Forwarded-User/Email identity headers are cleared
+// toward AF (#668 parity). limit_except restricts the boundary to POST,
+// mirroring AF's Go 1.22 method-pattern registration, which answers every
+// other method with 405 before the handler runs. The upstream route has
+// its own bounded write deadline and a closed empty query set, so a 30s
+// proxy_read_timeout suffices. proxy_buffering/proxy_cache overrides are
+// intentionally omitted like the /mcp location: the response is a small
+// one-shot status document, not a stream, so NGINX's defaults apply.
+// Server-level proxy_ssl_verify on and the trusted service CA apply to
+// this upstream.
+func consoleInvestigationCancelProxyLocation(afURL string) string {
+	return fmt.Sprintf(`location ^~ /api/v1/console/investigations/ {
+  limit_req zone=api burst=20 nodelay;
+  proxy_pass %s;
+  proxy_http_version 1.1;
+  proxy_set_header Connection "";
+  proxy_set_header Host $host;
+  proxy_set_header X-Real-IP $remote_addr;
+  proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+  proxy_set_header Authorization "Bearer $http_x_forwarded_access_token";
+  proxy_set_header X-Forwarded-Access-Token "";
+  proxy_set_header X-Forwarded-User "";
+  proxy_set_header X-Forwarded-Email "";
+  limit_except POST { deny all; }
+  proxy_read_timeout 30s;
+}
+`, afURL)
+}
+
 // consoleA2AProxyLocation renders the NGINX location that proxies the
 // authenticated A2A task/chat streams to AF. Authorization is rewritten from
 // the OAuth2 Proxy-injected X-Forwarded-Access-Token, and the raw token plus
@@ -650,6 +697,7 @@ func consoleStaticAssetNginxLocation(matcher string) string {
 // consoleNginxServerConf returns the server-level nginx directives: security
 // headers, TLS trust for the AF upstream, and the location blocks proxying
 // /a2a/, /mcp, /.well-known/, the authenticated console read API (#638),
+// the browser-safe investigation cancellation POST (#710),
 // static assets, /runtime-config.js (#314), and the SPA fallback. Every
 // location that rewrites Authorization from the OAuth2 Proxy token also
 // clears X-Forwarded-Access-Token (the trusted raw credential) and the
@@ -698,6 +746,8 @@ location /.well-known/ {
 
 %s
 
+%s
+
 # #314: the console loads this same-origin script unconditionally on every
 # page load to source window.__KUBERNAUT_CONFIG__.enableRawThinking, which
 # hides the "Hide/Show raw thinking" header button when disabled. Default
@@ -721,7 +771,7 @@ location / {
   add_header Cache-Control "no-cache, must-revalidate";
   try_files $uri $uri/ /index.html;
 }
-`, consoleSecurityHeaderDirectives, caFile, consoleA2AProxyLocation(afURL), consoleMCPProxyLocation(afURL), afURL, consoleAPIProxyLocation(afURL), consoleAssetsNginxLocation(), consoleStaticFileExtensionsNginxLocation(), enableRawThinking, deploymentMode)
+`, consoleSecurityHeaderDirectives, caFile, consoleA2AProxyLocation(afURL), consoleMCPProxyLocation(afURL), afURL, consoleInvestigationCancelProxyLocation(afURL), consoleAPIProxyLocation(afURL), consoleAssetsNginxLocation(), consoleStaticFileExtensionsNginxLocation(), enableRawThinking, deploymentMode)
 }
 
 func consoleRedirectURL(kn *kubernautv1alpha2.Kubernaut) string {
