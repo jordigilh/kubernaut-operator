@@ -534,6 +534,14 @@ var _ = Describe("Console Resources", func() {
 				"the /assets/ location must never fall back to the SPA shell")
 			Expect(assetsBlock).To(ContainSubstring(`X-Content-Type-Options "nosniff"`),
 				"server-level headers stop inheriting once the location adds its own; nosniff must be repeated")
+			// The favicon exemption (#363) is served by the static-asset regex
+			// location, which also defines its own add_header and therefore
+			// also loses the server-level nosniff on a now-public surface.
+			regexStart := strings.Index(serverConf, `location ~* \.(js|css|png|jpg|jpeg|gif|ico|svg|woff2?|ttf|eot)$ {`)
+			Expect(regexStart).To(BeNumerically(">", -1), "server.conf must contain the static-asset regex location")
+			regexEnd := strings.Index(serverConf[regexStart:], "}")
+			regexBlock := serverConf[regexStart : regexStart+regexEnd]
+			Expect(regexBlock).To(ContainSubstring(`X-Content-Type-Options "nosniff"`))
 		})
 
 		It("UT-CN-02 [AC-4, CC6.6]: upstream targets namespace-scoped API Frontend", func() {

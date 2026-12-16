@@ -673,6 +673,10 @@ location /.well-known/ {
 location ~* \.(js|css|png|jpg|jpeg|gif|ico|svg|woff2?|ttf|eot)$ {
   expires 1y;
   add_header Cache-Control "public, immutable";
+  # Same inheritance note as the ^~ /assets/ location: the favicon and other
+  # static artifacts reachable through the #363 auth exemption are public, so
+  # nosniff must be repeated wherever the location defines its own add_header.
+  add_header X-Content-Type-Options "nosniff" always;
   try_files $uri =404;
 }
 
