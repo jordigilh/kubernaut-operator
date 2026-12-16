@@ -1333,14 +1333,17 @@ var _ = Describe("Kubernaut Lifecycle", func() {
 			Expect(oauth2Args).To(ContainElement("--skip-auth-route=^/assets/"),
 				"hashed /assets/ build artifacts must not redirect to the IdP login when the session expired")
 			Expect(oauth2Args).To(ContainElement("--skip-auth-route=^/favicon\\.ico$"))
+			routes := []string{}
 			for _, arg := range oauth2Args {
 				if strings.HasPrefix(arg, "--skip-auth-route=") {
 					route := strings.TrimPrefix(arg, "--skip-auth-route=")
+					routes = append(routes, route)
 					Expect(route).To(HavePrefix("^/"), "exemption must be anchored at the path root: %s", route)
 					Expect(route).NotTo(ContainSubstring("runtime-config"))
 					Expect(route).NotTo(ContainSubstring("index.html"))
 				}
 			}
+			Expect(routes).To(HaveLen(2), "only /assets/ and /favicon.ico may be exempt, got: %v", routes)
 		})
 
 		It("IT-CL-02 [SC-7, CC6.6]: console disabled produces no Console resources", func() {

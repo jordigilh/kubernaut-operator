@@ -324,11 +324,13 @@ var _ = Describe("Console Resources", func() {
 			// proxies -- stays behind authentication.
 			Expect(oauth2.Args).To(ContainElement("--skip-auth-route=^/assets/"))
 			Expect(oauth2.Args).To(ContainElement("--skip-auth-route=^/favicon\\.ico$"))
+			routes := []string{}
 			for _, arg := range oauth2.Args {
 				if !strings.HasPrefix(arg, "--skip-auth-route=") {
 					continue
 				}
 				route := strings.TrimPrefix(arg, "--skip-auth-route=")
+				routes = append(routes, route)
 				Expect(route).To(HavePrefix("^/"), "exemption must be anchored at the path root: %s", route)
 				for _, protected := range []string{
 					"index.html", "runtime-config", "a2a", "mcp", "well-known", "api", "oauth2",
@@ -337,6 +339,7 @@ var _ = Describe("Console Resources", func() {
 						"skip-auth-route must never cover auth-protected paths: %s", route)
 				}
 			}
+			Expect(routes).To(HaveLen(2), "only /assets/ and /favicon.ico may be exempt, got: %v", routes)
 		})
 
 		It("UT-CD-606-002 [AC-6, AC-12, CC6.1/CC6.3; ASVS V3.3/V7.2.1]: mounts only the dedicated alpha configuration and removes conflicting legacy flags", func() {

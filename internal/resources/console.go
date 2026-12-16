@@ -144,8 +144,8 @@ func consoleOAuthArgs(redirectURL string) []string {
 		// cannot serve index.html to an unauthenticated /assets/ probe.
 		// oauth2-proxy matches the decoded path
 		// without query parameters and declines the exemption for ambiguous
-		// paths (traversal, repeated slashes, semicolons), so the anchored
-		// regexes cannot be abused to reach protected routes.
+		// paths (traversal, repeated slashes, semicolons, backslashes), so
+		// the anchored regexes cannot be abused to reach protected routes.
 		"--skip-auth-route=^/assets/",
 		"--skip-auth-route=^/favicon\\.ico$",
 	}
@@ -679,7 +679,6 @@ location ~* \.(js|css|png|jpg|jpeg|gif|ico|svg|woff2?|ttf|eot)$ {
   add_header X-Content-Type-Options "nosniff" always;
   try_files $uri =404;
 }
-
 
 # #314: the console loads this same-origin script unconditionally on every
 # page load to source window.__KUBERNAUT_CONFIG__.enableRawThinking, which
