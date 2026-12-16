@@ -582,6 +582,8 @@ Build the Secret from the client's credentials plus a locally-generated cookie s
 
 The operator's alpha configuration requires oauth2-proxy **v7.15.5 or newer**. If `spec.image.overrides["oauth2-proxy"]` is set, keep it at v7.15.5 or newer; the operator does not validate override image versions, and older images may reject the `additionalClaims` configuration.
 
+The Console oauth2-proxy exempts only the immutable, content-hashed static build artifacts (`^/assets/`) and the favicon (`^/favicon\.ico$`) from authentication. These files carry no session data, and serving them unauthenticated keeps an expired session cookie from silently swapping stylesheets and scripts for the login redirect. nginx serves `/assets/` without the SPA fallback (a missing file returns 404 rather than the SPA shell). Every other route -- including `index.html`, `runtime-config.js`, and the `/a2a/`, `/mcp/`, `/.well-known/`, and console API proxies -- remains authentication-protected.
+
 ```bash
 oc create secret generic kubernaut-console-oidc -n kubernaut-system \
   --from-literal=client-id=<CLIENT_ID> \
