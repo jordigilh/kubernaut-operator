@@ -523,8 +523,17 @@ var _ = Describe("Console Resources", func() {
 			// and the SPA fallback, so an unauthenticated probe for a missing
 			// or extension-less path under /assets/ gets 404, never the SPA
 			// shell. index.html itself stays behind oauth2-proxy.
-			Expect(serverConf).To(ContainSubstring("location ^~ /assets/ {"))
-			Expect(serverConf).To(ContainSubstring("try_files $uri =404;\n}"))
+			start := strings.Index(serverConf, "location ^~ /assets/ {")
+			Expect(start).To(BeNumerically(">", -1), "server.conf must contain the ^~ /assets/ location")
+			end := strings.Index(serverConf[start:], "}")
+			Expect(end).To(BeNumerically(">", -1))
+			assetsBlock := serverConf[start : start+end]
+			Expect(assetsBlock).To(ContainSubstring("try_files $uri =404;"),
+				"the /assets/ location itself must 404 missing files")
+			Expect(assetsBlock).NotTo(ContainSubstring("/index.html"),
+				"the /assets/ location must never fall back to the SPA shell")
+			Expect(assetsBlock).To(ContainSubstring(`X-Content-Type-Options "nosniff"`),
+				"server-level headers stop inheriting once the location adds its own; nosniff must be repeated")
 		})
 
 		It("UT-CN-02 [AC-4, CC6.6]: upstream targets namespace-scoped API Frontend", func() {

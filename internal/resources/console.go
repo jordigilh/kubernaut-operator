@@ -608,9 +608,11 @@ func consoleAssetsNginxLocation() string {
 	return `location ^~ /assets/ {
   expires 1y;
   add_header Cache-Control "public, immutable";
+  # Server-level add_header inheritance stops once a location defines its
+  # own add_header; repeat nosniff here because this surface is public.
+  add_header X-Content-Type-Options "nosniff" always;
   try_files $uri =404;
 }
-
 `
 }
 
