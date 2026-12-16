@@ -73,6 +73,7 @@ const (
 	qualificationRefreshResultID    = "E2E-CN-609-HTTP-003"
 	qualificationLogoutResultID     = "E2E-CN-609-HTTP-004"
 	qualificationConsoleAPIResultID = "E2E-CN-638-HTTP-001"
+	qualificationCancelResultID     = "E2E-CN-710-HTTP-001"
 )
 
 var qualificationExpectedResultIDs = []string{
@@ -81,6 +82,7 @@ var qualificationExpectedResultIDs = []string{
 	qualificationRefreshResultID,
 	qualificationLogoutResultID,
 	qualificationConsoleAPIResultID,
+	qualificationCancelResultID,
 }
 
 // init registers the opt-in Issue 609 qualification suite without changing
@@ -422,6 +424,111 @@ func init() {
 						"headers replaced by the OAuth2 Proxy session; opaque asset-like IDs bypassed the " +
 						"static handler; unauthenticated reads were denied; POST was rejected with 403 by the " +
 						"read-only proxy boundary; session cookies stayed out of logs",
+				}
+			})
+
+		It(
+			"E2E-CN-710-HTTP-001 [AC-3, AC-6, CC6.1; ASVS V4.1.1/V4.2.1]: proxies the browser-safe "+
+				"investigation cancellation POST to AF and denies every other method at the boundary",
+			func() {
+				// #710 (kubernaut-console#348 / kubernaut#2370): the console sends
+				// a body-less keepalive POST to this route on pagehide. The
+				// business behavior under test is that the cancellation reaches
+				// AF's own handler -- never the SPA fallback (405), never the
+				// read location's GET-only 403 -- so the up-to-30-minute
+				// dead-session window stays closed in chart deployments.
+				cancelPath := "https://" + qualificationConsoleHost + ":8843" +
+					"/api/v1/console/investigations/qualification-probe-rr/cancel"
+
+				cancelResponse, cancelErr := qualificationRequestURL(ctx, client, http.MethodPost, cancelPath, nil,
+					map[string]string{
+						"Authorization":            "Bearer forged-token",
+						"X-Forwarded-Access-Token": "Bearer forged-token",
+						"X-Forwarded-User":         "forged",
+						"X-Forwarded-Email":        "forged@example.invalid",
+					})
+				Expect(cancelErr).NotTo(HaveOccurred())
+				cancelBody, cancelBodyErr := qualificationResponseBody(cancelResponse)
+				Expect(cancelBodyErr).NotTo(HaveOccurred(),
+					"the cancellation response must be readable end to end")
+				// AF owns the answer: the probe rr_id is unknown, so AF's
+				// cancel handler answers with its own problem detail (403
+				// RBAC denial, 400 invalid rr_id, or 404 RR not found —
+				// kubernaut#2370) or, were the rr_id known and terminal, a
+				// 200 idempotent result. Every other status — notably
+				// nginx's 405 method-not-allowed from the SPA fallback or
+				// the read boundary's 403 — means the cancellation was lost.
+				Expect(cancelResponse.StatusCode).To(BeElementOf(
+					http.StatusOK, http.StatusBadRequest, http.StatusForbidden, http.StatusNotFound),
+					"the cancellation POST must be answered by AF's own handler")
+				Expect(cancelResponse.Header.Get("Content-Type")).To(ContainSubstring("json"),
+					"the cancellation answer must be AF's JSON document, not the SPA index or an nginx error page")
+				cancelAnswer := map[string]any{}
+				Expect(json.Unmarshal([]byte(cancelBody), &cancelAnswer)).To(Succeed(),
+					"the cancellation answer must be AF's JSON wire shape")
+				if cancelResponse.StatusCode == http.StatusOK {
+					Expect(cancelAnswer).To(HaveKeyWithValue("status", "cancelled"),
+						"an AF success must be the idempotent cancellation result")
+				} else {
+					Expect(cancelAnswer).To(HaveKey("title"),
+						"an AF error must be an RFC 7807 problem detail")
+					Expect(cancelAnswer["title"]).To(BeElementOf("Invalid request", "Forbidden", "Not Found"),
+						"the problem title must identify AF's cancellation handler gates (rr-id validation, RBAC, RR read)")
+				}
+				Expect(strings.ToLower(cancelBody)).NotTo(ContainSubstring("<!doctype html"),
+					"the cancellation POST must never receive the SPA index document")
+				Expect(strings.ToLower(cancelBody)).NotTo(ContainSubstring("forged-token"))
+				Expect(strings.ToLower(cancelBody)).NotTo(ContainSubstring("forged@example.invalid"))
+				Expect(strings.ToLower(cancelBody)).NotTo(ContainSubstring("access_token"))
+
+				// The cancellation boundary is POST-only at the proxy boundary
+				// (limit_except POST): a GET must be denied by nginx with its
+				// plain 403 error page before reaching AF, unlike AF's own JSON
+				// problem details.
+				getResponse, getErr := qualificationRequestURL(ctx, client, http.MethodGet, cancelPath, nil,
+					map[string]string{"Authorization": "Bearer forged-token"})
+				Expect(getErr).NotTo(HaveOccurred())
+				Expect(getResponse.StatusCode).To(Equal(http.StatusForbidden),
+					"non-POST methods must be denied at the nginx boundary")
+				Expect(getResponse.Header.Get("Content-Type")).NotTo(ContainSubstring("json"),
+					"the boundary denial is nginx's own error page, not AF's problem detail")
+				// Drain the body and require the read/close to succeed so the
+				// qualification fails if either response-processing step fails.
+				_, getBodyErr := qualificationResponseBody(getResponse)
+				Expect(getBodyErr).NotTo(HaveOccurred(),
+					"the boundary-denial response must still be readable end to end")
+
+				// Unauthenticated cancellation must be denied by the OAuth2
+				// Proxy before AF. The request carries no credentials, and
+				// the qualification client does not follow redirects, so the
+				// denial surfaces as the proxy's redirect into its own
+				// /oauth2/ sign-in flow — the same flow the suite's login
+				// walk starts from. Any AF-owned answer (JSON problem detail)
+				// or infrastructure error fails the assertions below.
+				unauthenticatedClient := qualificationHTTPClient(fixtureCA, adapter)
+				unauthResponse, unauthErr := qualificationRequestURL(ctx, unauthenticatedClient, http.MethodPost,
+					cancelPath, nil, nil)
+				Expect(unauthErr).NotTo(HaveOccurred())
+				Expect(unauthResponse.StatusCode).To(BeElementOf(
+					http.StatusMovedPermanently, http.StatusFound, http.StatusSeeOther,
+					http.StatusTemporaryRedirect, http.StatusPermanentRedirect),
+					"unauthenticated cancellation must be denied by the OAuth2 Proxy sign-in redirect, not answered by AF")
+				Expect(unauthResponse.Header.Get("Location")).To(ContainSubstring("/oauth2/"),
+					"the redirect must target the OAuth2 Proxy sign-in flow, proving the denial happened at the sidecar")
+				Expect(unauthResponse.Header.Get("Content-Type")).NotTo(ContainSubstring("json"),
+					"the redirect response must be the proxy's own, never AF's JSON")
+				unauthBody, unauthBodyErr := qualificationResponseBody(unauthResponse)
+				Expect(unauthBodyErr).NotTo(HaveOccurred(),
+					"the unauthenticated denial response must still be readable end to end")
+				Expect(strings.ToLower(unauthBody)).NotTo(ContainSubstring("problem"),
+					"an AF problem detail must never reach an unauthenticated caller")
+
+				evidence.Results[qualificationCancelResultID] = qualificationResult{
+					Passed: true,
+					Detail: "the browser-safe investigation cancellation POST reached AF's own cancellation handler " +
+						"(JSON problem detail or idempotent result; forged identity never reflected); GET was denied " +
+						"at the nginx boundary; unauthenticated cancellation was denied by the OAuth2 Proxy " +
+						"sign-in-flow redirect before AF",
 				}
 			})
 

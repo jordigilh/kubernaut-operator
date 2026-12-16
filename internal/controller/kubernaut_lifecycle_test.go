@@ -1075,7 +1075,7 @@ var _ = Describe("Kubernaut Lifecycle", func() {
 			}, timeout, interval).ShouldNot(Equal(updatedHash), "disabling raw thinking must roll the Console pod again")
 		})
 
-		It("IT-CN-638-001 [CM-3, AC-3, AC-6, CC6.1/CC6.3; ASVS V4.1.1/V4.2.1]: console API location is reconciled and restored on drift (extended by #668: IT-CN-668-001 AF header hygiene)", func() {
+		It("IT-CN-638-001 [CM-3, AC-3, AC-6, CC6.1/CC6.3; ASVS V4.1.1/V4.2.1]: console API location is reconciled and restored on drift (extended by #668: IT-CN-668-001 AF header hygiene; extended by #710: investigation cancellation location)", func() {
 			createBYOSecrets(ctx)
 			cr := newMinimalCR()
 			t := true
@@ -1110,14 +1110,13 @@ var _ = Describe("Kubernaut Lifecycle", func() {
 			Expect(serverConf).To(ContainSubstring("limit_except GET { deny all; }"),
 				"the Console read API must be read-only at the proxy boundary")
 
-			By("clearing the raw token and forged identity headers toward AF on every proxied location (#668)")
-			// Block-scoped: a whole-file ContainSubstring would be vacuous once
-			// the console read location carries the same clear.
-			// The extractor terminates at the first "\n}\n"; it assumes the
-			// location blocks contain no multi-line nested braces (the only
-			// inner brace, limit_except GET { deny all; }, is single-line).
-			// It mirrors nginxLocationBlock in internal/resources/console_test.go
-			// (kept local: the helper is unexported there).
+			By("routing the browser-safe cancellation POST to AF rather than the SPA (#710)")
+			// Block-scoped extractor: terminates at the first "\n}\n"; it
+			// assumes the location blocks contain no multi-line nested braces
+			// (the only inner braces, limit_except GET/POST { deny all; },
+			// are single-line). It mirrors nginxLocationBlock in
+			// internal/resources/console_test.go (kept local: the helper is
+			// unexported there).
 			locationBlock := func(marker string) string {
 				start := strings.Index(serverConf, marker)
 				if start < 0 {
@@ -1129,7 +1128,27 @@ var _ = Describe("Kubernaut Lifecycle", func() {
 				}
 				return serverConf[start : start+end+3]
 			}
-			for _, marker := range []string{"location /a2a/ {", "location = /mcp {", "location ^~ /api/v1/console/ {"} {
+			Expect(serverConf).To(ContainSubstring("location ^~ /api/v1/console/investigations/ {"),
+				"the reconciled Console NGINX config must contain the investigation cancellation location")
+			cancelBlock := locationBlock("location ^~ /api/v1/console/investigations/ {")
+			Expect(cancelBlock).NotTo(BeEmpty(), "server.conf must contain a location ^~ /api/v1/console/investigations/ block")
+			Expect(cancelBlock).To(ContainSubstring(
+				fmt.Sprintf("proxy_pass https://%s.%s.svc:%d;\n", resources.ComponentAPIFrontend, testNamespace, resources.PortHTTPS)),
+				"the cancellation location must proxy to the AF upstream")
+			Expect(cancelBlock).To(ContainSubstring(
+				`proxy_set_header Authorization "Bearer $http_x_forwarded_access_token";`),
+				"AF authorization must flow from the OAuth2 Proxy-injected access token only")
+			Expect(cancelBlock).To(ContainSubstring("limit_except POST { deny all; }"),
+				"the cancellation boundary must be POST-only at the proxy boundary (kubernaut#2370)")
+			Expect(cancelBlock).To(ContainSubstring("proxy_read_timeout 30s;"),
+				"the cancellation location must carry its bounded read timeout")
+			Expect(cancelBlock).NotTo(ContainSubstring("try_files"),
+				"the cancellation POST must never fall through to the SPA: a POST to a static file is a 405 and the cancellation is silently lost")
+
+			By("clearing the raw token and forged identity headers toward AF on every proxied location (#668)")
+			// Block-scoped: a whole-file ContainSubstring would be vacuous once
+			// the console read location carries the same clear.
+			for _, marker := range []string{"location /a2a/ {", "location = /mcp {", "location ^~ /api/v1/console/investigations/ {", "location ^~ /api/v1/console/ {"} {
 				block := locationBlock(marker)
 				Expect(block).NotTo(BeEmpty(), "server.conf must contain a %s block", marker)
 				Expect(block).To(ContainSubstring(`proxy_set_header X-Forwarded-Access-Token "";`),
@@ -1167,6 +1186,7 @@ var _ = Describe("Kubernaut Lifecycle", func() {
 
 			By("tampering with the ConfigMap (drift) and re-reconciling")
 			tampered := strings.Replace(serverConf, "location ^~ /api/v1/console/ {", "location /api/v1/console/ {", 1)
+			tampered = strings.Replace(tampered, "location ^~ /api/v1/console/investigations/ {", "location /api/v1/console/investigations/ {", 1)
 			Expect(tampered).NotTo(Equal(serverConf), "tampering must actually change the config")
 			cm.Data["server.conf"] = tampered
 			Expect(k8sClient.Update(ctx, cm)).To(Succeed())
@@ -1185,6 +1205,12 @@ var _ = Describe("Kubernaut Lifecycle", func() {
 				return cm.Data["server.conf"]
 			}, timeout, interval).Should(ContainSubstring("location ^~ /api/v1/console/ {"),
 				"re-reconciliation must restore the drifted console API location")
+
+			Eventually(func() string {
+				Expect(k8sClient.Get(ctx, cmKey, cm)).To(Succeed())
+				return cm.Data["server.conf"]
+			}, timeout, interval).Should(ContainSubstring("location ^~ /api/v1/console/investigations/ {"),
+				"re-reconciliation must restore the drifted investigation cancellation location (#710)")
 
 			Eventually(func() string {
 				Expect(k8sClient.Get(ctx, deploymentKey, deployment)).To(Succeed())
