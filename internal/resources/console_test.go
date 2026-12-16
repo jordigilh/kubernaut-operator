@@ -309,6 +309,39 @@ var _ = Describe("Console Resources", func() {
 			Expect(dep.Spec.Template.Spec.Containers[1].Resources).To(Equal(kn.Spec.Console.Resources))
 		})
 
+		It("UT-CD-363-001 [SC-7, AC-6, CC6.1; ASVS v5.0.0-V2.2.1]: exempts only immutable static assets from authentication", func() {
+			kn := testKubernautWithConsole()
+
+			dep, err := ConsoleDeployment(kn)
+			Expect(err).NotTo(HaveOccurred())
+
+			oauth2 := dep.Spec.Template.Spec.Containers[0]
+			// #363 (kubernaut-console): content-hashed /assets/ build artifacts
+			// and the favicon are immutable public static files; an expired
+			// session must not 302-redirect them to the IdP login (which drops
+			// stylesheets silently). Everything else -- notably index.html,
+			// runtime-config.js, the /a2a/, /mcp/, /.well-known/ and console API
+			// proxies -- stays behind authentication.
+			Expect(oauth2.Args).To(ContainElement("--skip-auth-route=^/assets/"))
+			Expect(oauth2.Args).To(ContainElement("--skip-auth-route=^/favicon\\.ico$"))
+			routes := []string{}
+			for _, arg := range oauth2.Args {
+				if !strings.HasPrefix(arg, "--skip-auth-route=") {
+					continue
+				}
+				route := strings.TrimPrefix(arg, "--skip-auth-route=")
+				routes = append(routes, route)
+				Expect(route).To(HavePrefix("^/"), "exemption must be anchored at the path root: %s", route)
+				for _, protected := range []string{
+					"index.html", "runtime-config", "a2a", "mcp", "well-known", "api", "oauth2",
+				} {
+					Expect(route).NotTo(ContainSubstring(protected),
+						"skip-auth-route must never cover auth-protected paths: %s", route)
+				}
+			}
+			Expect(routes).To(HaveLen(2), "only /assets/ and /favicon.ico may be exempt, got: %v", routes)
+		})
+
 		It("UT-CD-606-002 [AC-6, AC-12, CC6.1/CC6.3; ASVS V3.3/V7.2.1]: mounts only the dedicated alpha configuration and removes conflicting legacy flags", func() {
 			kn := testKubernautWithConsole()
 
@@ -482,6 +515,37 @@ var _ = Describe("Console Resources", func() {
 			Expect(serverConf).To(ContainSubstring("X-Content-Type-Options"))
 			Expect(serverConf).To(ContainSubstring("Referrer-Policy"))
 			Expect(serverConf).To(ContainSubstring("Permissions-Policy"))
+		})
+
+		It("UT-CN-363-002 [SC-7, AC-6, CC6.1; ASVS v5.0.0-V2.2.1, V14.4.4, V3.3.1]: serves /assets/ without the SPA fallback so the auth exemption cannot leak index.html", func() {
+			kn := testKubernautWithConsole()
+			cm := ConsoleNginxConfigMap(kn)
+
+			serverConf := cm.Data["server.conf"]
+			// #363: the ^~ prefix match outranks both the static-asset regex
+			// and the SPA fallback, so an unauthenticated probe for a missing
+			// or extension-less path under /assets/ gets 404, never the SPA
+			// shell. index.html itself stays behind oauth2-proxy.
+			start := strings.Index(serverConf, "location ^~ /assets/ {")
+			Expect(start).To(BeNumerically(">", -1), "server.conf must contain the ^~ /assets/ location")
+			end := strings.Index(serverConf[start:], "}")
+			Expect(end).To(BeNumerically(">", -1))
+			assetsBlock := serverConf[start : start+end]
+			Expect(assetsBlock).To(ContainSubstring("try_files $uri =404;"),
+				"the /assets/ location itself must 404 missing files")
+			Expect(assetsBlock).NotTo(ContainSubstring("/index.html"),
+				"the /assets/ location must never fall back to the SPA shell")
+			Expect(assetsBlock).To(ContainSubstring(`X-Content-Type-Options "nosniff"`),
+				"server-level headers stop inheriting once the location adds its own; nosniff must be repeated")
+			// The favicon exemption (#363) is served by the static-asset regex
+			// location, which also defines its own add_header and therefore
+			// also loses the server-level nosniff on a now-public surface.
+			regexStart := strings.Index(serverConf, `location ~* \.(js|css|png|jpg|jpeg|gif|ico|svg|woff2?|ttf|eot)$ {`)
+			Expect(regexStart).To(BeNumerically(">", -1), "server.conf must contain the static-asset regex location")
+			regexEnd := strings.Index(serverConf[regexStart:], "}")
+			Expect(regexEnd).To(BeNumerically(">", -1))
+			regexBlock := serverConf[regexStart : regexStart+regexEnd]
+			Expect(regexBlock).To(ContainSubstring(`X-Content-Type-Options "nosniff"`))
 		})
 
 		It("UT-CN-02 [AC-4, CC6.6]: upstream targets namespace-scoped API Frontend", func() {

@@ -133,6 +133,21 @@ func consoleOAuthArgs(redirectURL string) []string {
 		"--skip-jwt-bearer-tokens=true",
 		"--cookie-refresh=25m",
 		"--ping-path=/oauth2/ping",
+		// #363 (kubernaut-console): content-hashed build artifacts under
+		// /assets/ and the favicon are immutable public files carrying no
+		// session data. Exempting them keeps an expired session cookie from
+		// serving the IdP login redirect in place of CSS/JS, which silently
+		// broke styling. Everything else -- index.html, runtime-config.js,
+		// the /a2a/, /mcp/, /.well-known/ and console API routes -- remains
+		// authentication-protected. nginx complements the exemption with a
+		// ^~ /assets/ location that 404s missing files, so the SPA fallback
+		// cannot serve index.html to an unauthenticated /assets/ probe.
+		// oauth2-proxy matches the decoded path
+		// without query parameters and declines the exemption for ambiguous
+		// paths (traversal, repeated slashes, semicolons, backslashes), so
+		// the anchored regexes cannot be abused to reach protected routes.
+		"--skip-auth-route=^/assets/",
+		"--skip-auth-route=^/favicon\\.ico$",
 	}
 }
 
@@ -581,6 +596,26 @@ func consoleMCPProxyLocation(afURL string) string {
 }`, afURL)
 }
 
+// consoleAssetsNginxLocation renders the NGINX location for the immutable,
+// content-hashed /assets/ build artifacts. oauth2-proxy exempts ^/assets/ from
+// authentication (#363, kubernaut-console), so this ^~ prefix match -- which
+// outranks the static-asset regex and the SPA fallback -- must 404 missing
+// files: an unauthenticated probe for an extension-less or nonexistent path
+// under /assets/ can never receive the SPA shell (index.html stays
+// auth-protected). Serving is unthrottled by design: static files with no
+// upstream or session cost.
+func consoleAssetsNginxLocation() string {
+	return `location ^~ /assets/ {
+  expires 1y;
+  add_header Cache-Control "public, immutable";
+  # Server-level add_header inheritance stops once a location defines its
+  # own add_header; repeat nosniff here because this surface is public.
+  add_header X-Content-Type-Options "nosniff" always;
+  try_files $uri =404;
+}
+`
+}
+
 // consoleNginxServerConf returns the server-level nginx directives: security
 // headers, TLS trust for the AF upstream, and the location blocks proxying
 // /a2a/, /mcp, /.well-known/, the authenticated console read API (#638),
@@ -633,9 +668,15 @@ location /.well-known/ {
 
 %s
 
+%s
+
 location ~* \.(js|css|png|jpg|jpeg|gif|ico|svg|woff2?|ttf|eot)$ {
   expires 1y;
   add_header Cache-Control "public, immutable";
+  # Same inheritance note as the ^~ /assets/ location: the favicon and other
+  # static artifacts reachable through the #363 auth exemption are public, so
+  # nosniff must be repeated wherever the location defines its own add_header.
+  add_header X-Content-Type-Options "nosniff" always;
   try_files $uri =404;
 }
 
@@ -662,7 +703,7 @@ location / {
   add_header Cache-Control "no-cache, must-revalidate";
   try_files $uri $uri/ /index.html;
 }
-`, caFile, consoleA2AProxyLocation(afURL), consoleMCPProxyLocation(afURL), afURL, consoleAPIProxyLocation(afURL), enableRawThinking, deploymentMode)
+`, caFile, consoleA2AProxyLocation(afURL), consoleMCPProxyLocation(afURL), afURL, consoleAPIProxyLocation(afURL), consoleAssetsNginxLocation(), enableRawThinking, deploymentMode)
 }
 
 func consoleRedirectURL(kn *kubernautv1alpha2.Kubernaut) string {

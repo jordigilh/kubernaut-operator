@@ -1308,6 +1308,44 @@ var _ = Describe("Kubernaut Lifecycle", func() {
 				"redirect URL must use the administrator-owned callback URL")
 		})
 
+		It("IT-CL-363 [SC-7, AC-6, CC6.1; ASVS v5.0.0-V2.2.1]: console proxy exempts only immutable static assets from authentication", func() {
+			createBYOSecrets(ctx)
+			cr := newMinimalCR()
+			t := true
+			cr.Spec.Console.Enabled = &t
+			cr.Spec.Console.Auth.SecretName = consoleOIDCSecretName
+			cr.Spec.Console.Auth.RedirectURL = testConsoleRedirectURL
+			if err := k8sClient.Create(ctx, &corev1.Secret{
+				ObjectMeta: metav1.ObjectMeta{Name: consoleOIDCSecretName, Namespace: testNamespace},
+				Data:       map[string][]byte{"client-id": []byte("cid"), "client-secret": []byte("csec"), "cookie-secret": []byte("cook")},
+			}); err != nil {
+				Expect(errors.IsAlreadyExists(err)).To(BeTrue(), "unexpected error creating console-oidc secret: %v", err)
+			}
+			Expect(k8sClient.Create(ctx, cr)).To(Succeed())
+			reconcileToRunning(ctx)
+
+			dep := &appsv1.Deployment{}
+			Expect(k8sClient.Get(ctx, types.NamespacedName{
+				Name: string(resources.ComponentConsole), Namespace: testNamespace,
+			}, dep)).To(Succeed())
+
+			oauth2Args := dep.Spec.Template.Spec.Containers[0].Args
+			Expect(oauth2Args).To(ContainElement("--skip-auth-route=^/assets/"),
+				"hashed /assets/ build artifacts must not redirect to the IdP login when the session expired")
+			Expect(oauth2Args).To(ContainElement("--skip-auth-route=^/favicon\\.ico$"))
+			routes := []string{}
+			for _, arg := range oauth2Args {
+				if strings.HasPrefix(arg, "--skip-auth-route=") {
+					route := strings.TrimPrefix(arg, "--skip-auth-route=")
+					routes = append(routes, route)
+					Expect(route).To(HavePrefix("^/"), "exemption must be anchored at the path root: %s", route)
+					Expect(route).NotTo(ContainSubstring("runtime-config"))
+					Expect(route).NotTo(ContainSubstring("index.html"))
+				}
+			}
+			Expect(routes).To(HaveLen(2), "only /assets/ and /favicon.ico may be exempt, got: %v", routes)
+		})
+
 		It("IT-CL-02 [SC-7, CC6.6]: console disabled produces no Console resources", func() {
 			createBYOSecrets(ctx)
 			cr := newMinimalCR()
