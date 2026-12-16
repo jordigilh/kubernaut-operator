@@ -548,6 +548,79 @@ var _ = Describe("Console Resources", func() {
 			Expect(regexBlock).To(ContainSubstring(`X-Content-Type-Options "nosniff"`))
 		})
 
+		It("UT-CN-713-001 [SC-8, CC6.6; ASVS v5.0.0-V3.3.1, V14.4.4]: re-declares the full security-header set inside both public asset locations", func() {
+			kn := testKubernautWithConsole()
+			serverConf := ConsoleNginxConfigMap(kn).Data["server.conf"]
+
+			// Regression guard for the server-level set itself: the location
+			// re-declarations below must never become the only source of
+			// these headers. If the server-level %s substitution ever
+			// dropped the set, auth-protected surfaces (SPA, /mcp, /a2a/)
+			// would silently lose CSP/HSTS while location-scoped tests
+			// still pass.
+			// Anchored to "\nlocation " so a future server-level comment
+			// containing the word "location" cannot silently truncate the
+			// guarded region and make this check vacuous.
+			serverLevel := serverConf
+			if first := strings.Index(serverConf, "\nlocation "); first >= 0 {
+				serverLevel = serverConf[:first]
+			}
+			for _, header := range []string{
+				"Content-Security-Policy",
+				`X-Content-Type-Options "nosniff" always;`,
+				`X-Frame-Options "DENY" always;`,
+				`Referrer-Policy "strict-origin-when-cross-origin" always;`,
+				`Permissions-Policy "camera=(), microphone=(), geolocation=()" always;`,
+				`Strict-Transport-Security "max-age=31536000; includeSubDomains" always;`,
+			} {
+				Expect(serverLevel).To(ContainSubstring(header),
+					"the server-level security-header set must remain before the first location block")
+			}
+
+			// #713: nginx add_header inheritance stops at the first location
+			// defining its own add_header, so any security header not repeated
+			// inside a location is silently dropped on that surface. Both asset
+			// locations are publicly reachable through the #363 auth exemption,
+			// so each must carry the complete server-level set.
+			for _, marker := range []string{
+				"location ^~ /assets/ {",
+				`location ~* \.(js|css|png|jpg|jpeg|gif|ico|svg|woff2?|ttf|eot)$ {`,
+			} {
+				block := nginxLocationBlock(serverConf, marker)
+				Expect(block).NotTo(BeEmpty(), "server.conf must contain the %q location", marker)
+				Expect(block).To(ContainSubstring(`add_header Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; img-src 'self' data:; connect-src 'self'; font-src 'self' https://fonts.gstatic.com; frame-ancestors 'none'; base-uri 'self'; form-action 'self'" always;`),
+					"%q: CSP must be re-declared; inheritance drops it once the location adds its own add_header", marker)
+				Expect(block).To(ContainSubstring(`X-Content-Type-Options "nosniff" always;`), marker)
+				Expect(block).To(ContainSubstring(`X-Frame-Options "DENY" always;`), marker)
+				Expect(block).To(ContainSubstring(`Referrer-Policy "strict-origin-when-cross-origin" always;`), marker)
+				Expect(block).To(ContainSubstring(`Permissions-Policy "camera=(), microphone=(), geolocation=()" always;`), marker)
+				Expect(block).To(ContainSubstring(`Strict-Transport-Security "max-age=31536000; includeSubDomains" always;`), marker)
+			}
+		})
+
+		It("UT-CN-713-002 [SC-8, CC6.6; ASVS v5.0.0-V14.4.4]: asset locations emit exactly one Cache-Control header and no expires directive", func() {
+			kn := testKubernautWithConsole()
+			serverConf := ConsoleNginxConfigMap(kn).Data["server.conf"]
+
+			// #713 parity with kubernaut-console #365: expires 1y; plus the
+			// explicit add_header produced two Cache-Control headers on asset
+			// responses. A single explicit add_header must replace expires so
+			// assets carry exactly one Cache-Control, mirroring the console
+			// repo's in-build probe assertion.
+			for _, marker := range []string{
+				"location ^~ /assets/ {",
+				`location ~* \.(js|css|png|jpg|jpeg|gif|ico|svg|woff2?|ttf|eot)$ {`,
+			} {
+				block := nginxLocationBlock(serverConf, marker)
+				Expect(block).NotTo(BeEmpty(), "server.conf must contain the %q location", marker)
+				Expect(block).NotTo(ContainSubstring("expires"),
+					"%q: the expires directive duplicates Cache-Control; remove it in favor of one explicit add_header", marker)
+				Expect(block).To(ContainSubstring(`add_header Cache-Control "public, max-age=31536000, immutable";`), marker)
+				Expect(strings.Count(block, "Cache-Control")).To(Equal(1),
+					"%q: asset responses must carry exactly one Cache-Control header", marker)
+			}
+		})
+
 		It("UT-CN-02 [AC-4, CC6.6]: upstream targets namespace-scoped API Frontend", func() {
 			kn := testKubernautWithConsole()
 			cm := ConsoleNginxConfigMap(kn)

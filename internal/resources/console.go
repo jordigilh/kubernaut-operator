@@ -643,6 +643,20 @@ func consoleMCPProxyLocation(afURL string) string {
 }`, afURL)
 }
 
+// consoleSecurityHeaderDirectives is the complete security-header set applied
+// at server level. nginx add_header inheritance stops at the first location
+// that defines its own add_header, so every location adding any header must
+// re-declare the full set or its responses silently drop the rest (#713; the
+// public asset locations are the current re-declaration sites). Lines are
+// two-space indented so the block reads uniformly inside location bodies;
+// nginx ignores indentation.
+const consoleSecurityHeaderDirectives = `  add_header Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; img-src 'self' data:; connect-src 'self'; font-src 'self' https://fonts.gstatic.com; frame-ancestors 'none'; base-uri 'self'; form-action 'self'" always;
+  add_header X-Content-Type-Options "nosniff" always;
+  add_header X-Frame-Options "DENY" always;
+  add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+  add_header Permissions-Policy "camera=(), microphone=(), geolocation=()" always;
+  add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;`
+
 // consoleAssetsNginxLocation renders the NGINX location for the immutable,
 // content-hashed /assets/ build artifacts. oauth2-proxy exempts ^/assets/ from
 // authentication (#363, kubernaut-console), so this ^~ prefix match -- which
@@ -652,15 +666,32 @@ func consoleMCPProxyLocation(afURL string) string {
 // auth-protected). Serving is unthrottled by design: static files with no
 // upstream or session cost.
 func consoleAssetsNginxLocation() string {
-	return `location ^~ /assets/ {
-  expires 1y;
-  add_header Cache-Control "public, immutable";
-  # Server-level add_header inheritance stops once a location defines its
-  # own add_header; repeat nosniff here because this surface is public.
-  add_header X-Content-Type-Options "nosniff" always;
-  try_files $uri =404;
+	return consoleStaticAssetNginxLocation("^~ /assets/")
 }
-`
+
+// consoleStaticFileExtensionsNginxLocation renders the NGINX location serving
+// extension-matched static files (favicon, fonts, images) from the console
+// image. The #363 auth exemption makes favicon.ico publicly reachable through
+// this regex location, so it carries the same public-surface header
+// treatment as the /assets/ location.
+func consoleStaticFileExtensionsNginxLocation() string {
+	return consoleStaticAssetNginxLocation(`~* \.(js|css|png|jpg|jpeg|gif|ico|svg|woff2?|ttf|eot)$`)
+}
+
+// consoleStaticAssetNginxLocation renders the shared body of the two static
+// asset locations (#713, parity with kubernaut-console #365): a single
+// explicit Cache-Control add_header (the expires directive emitted a second
+// Cache-Control header), the complete security-header set re-declared because
+// nginx add_header inheritance stops once a location defines its own
+// add_header and both surfaces are publicly reachable via the #363 auth
+// exemption, and a 404 fallback so probes for missing files can never reach
+// the SPA shell.
+func consoleStaticAssetNginxLocation(matcher string) string {
+	return fmt.Sprintf(`location %s {
+  add_header Cache-Control "public, max-age=31536000, immutable";
+%s
+  try_files $uri =404;
+}`, matcher, consoleSecurityHeaderDirectives)
 }
 
 // consoleNginxServerConf returns the server-level nginx directives: security
@@ -681,12 +712,7 @@ func consoleNginxServerConf(afURL string, enableRawThinking bool, deploymentMode
 	if len(caFiles) > 0 && caFiles[0] != "" {
 		caFile = caFiles[0]
 	}
-	return fmt.Sprintf(`add_header Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; img-src 'self' data:; connect-src 'self'; font-src 'self' https://fonts.gstatic.com; frame-ancestors 'none'; base-uri 'self'; form-action 'self'" always;
-add_header X-Content-Type-Options "nosniff" always;
-add_header X-Frame-Options "DENY" always;
-add_header Referrer-Policy "strict-origin-when-cross-origin" always;
-add_header Permissions-Policy "camera=(), microphone=(), geolocation=()" always;
-add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
+	return fmt.Sprintf(`%s
 
 proxy_ssl_trusted_certificate %s;
 proxy_ssl_verify on;
@@ -720,15 +746,7 @@ location /.well-known/ {
 
 %s
 
-location ~* \.(js|css|png|jpg|jpeg|gif|ico|svg|woff2?|ttf|eot)$ {
-  expires 1y;
-  add_header Cache-Control "public, immutable";
-  # Same inheritance note as the ^~ /assets/ location: the favicon and other
-  # static artifacts reachable through the #363 auth exemption are public, so
-  # nosniff must be repeated wherever the location defines its own add_header.
-  add_header X-Content-Type-Options "nosniff" always;
-  try_files $uri =404;
-}
+%s
 
 # #314: the console loads this same-origin script unconditionally on every
 # page load to source window.__KUBERNAUT_CONFIG__.enableRawThinking, which
@@ -753,7 +771,7 @@ location / {
   add_header Cache-Control "no-cache, must-revalidate";
   try_files $uri $uri/ /index.html;
 }
-`, caFile, consoleA2AProxyLocation(afURL), consoleMCPProxyLocation(afURL), afURL, consoleInvestigationCancelProxyLocation(afURL), consoleAPIProxyLocation(afURL), consoleAssetsNginxLocation(), enableRawThinking, deploymentMode)
+`, consoleSecurityHeaderDirectives, caFile, consoleA2AProxyLocation(afURL), consoleMCPProxyLocation(afURL), afURL, consoleInvestigationCancelProxyLocation(afURL), consoleAPIProxyLocation(afURL), consoleAssetsNginxLocation(), consoleStaticFileExtensionsNginxLocation(), enableRawThinking, deploymentMode)
 }
 
 func consoleRedirectURL(kn *kubernautv1alpha2.Kubernaut) string {
