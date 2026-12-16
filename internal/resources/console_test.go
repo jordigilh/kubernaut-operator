@@ -558,8 +558,11 @@ var _ = Describe("Console Resources", func() {
 			// dropped the set, auth-protected surfaces (SPA, /mcp, /a2a/)
 			// would silently lose CSP/HSTS while location-scoped tests
 			// still pass.
+			// Anchored to "\nlocation " so a future server-level comment
+			// containing the word "location" cannot silently truncate the
+			// guarded region and make this check vacuous.
 			serverLevel := serverConf
-			if first := strings.Index(serverConf, "location "); first >= 0 {
+			if first := strings.Index(serverConf, "\nlocation "); first >= 0 {
 				serverLevel = serverConf[:first]
 			}
 			for _, header := range []string{
@@ -585,7 +588,7 @@ var _ = Describe("Console Resources", func() {
 			} {
 				block := nginxLocationBlock(serverConf, marker)
 				Expect(block).NotTo(BeEmpty(), "server.conf must contain the %q location", marker)
-				Expect(block).To(ContainSubstring("Content-Security-Policy"),
+				Expect(block).To(ContainSubstring(`add_header Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; img-src 'self' data:; connect-src 'self'; font-src 'self' https://fonts.gstatic.com; frame-ancestors 'none'; base-uri 'self'; form-action 'self'" always;`),
 					"%q: CSP must be re-declared; inheritance drops it once the location adds its own add_header", marker)
 				Expect(block).To(ContainSubstring(`X-Content-Type-Options "nosniff" always;`), marker)
 				Expect(block).To(ContainSubstring(`X-Frame-Options "DENY" always;`), marker)
