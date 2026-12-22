@@ -237,38 +237,19 @@ REFACTOR: Clean up
 
 ### Detection Commands
 
-**Preference hierarchy**: gopls MCP > gopls CLI > grep
+Use the best code-search tooling your environment provides — introspect
+your available tools (MCP tools, IDE language features, CLI utilities)
+and choose by capability; do not treat any list as exhaustive.
 
-#### gopls (preferred -- type-safe, import-aware)
+The detection goals for this phase:
 
-gopls provides precise reference lookups using the Go type system. Results are identical
-regardless of interface; MCP is preferred for AI agents because it avoids shell parsing.
+1. Verify that each new exported function/type has at least one caller
+   in production code (`cmd/` or `internal/controller/` paths, excluding
+   `_test.go`).
+2. Find orphaned `internal/resources/` code — new files with no
+   controller reference.
 
-**Setup**:
-```bash
-go install golang.org/x/tools/gopls@latest
-gopls mcp
-```
-
-For Cursor IDE, the gopls MCP server is pre-configured (`user-gopls`).
-
-**MCP usage** (AI agents):
-```
-go_symbol_references(file="/path/to/file.go", symbol="NewComponent")
-go_symbol_references(file="/path/to/file.go", symbol="DeploymentForService")
-go_search(query="NewComponent")
-```
-
-**CLI usage** (universal):
-```bash
-gopls references /path/to/file.go:42:6
-gopls symbols -query="NewComponent"
-```
-
-Verify that each new exported function/type has at least one caller in production code
-(`cmd/` or `internal/controller/` paths, excluding `_test.go`).
-
-#### grep (fallback -- when gopls is unavailable)
+One illustrative CLI recipe (grep; any equivalent tooling works):
 
 ```bash
 grep -r "NewComponent\|BuildDeployment\|BuildService" cmd/ internal/controller/ --include="*.go" | grep -v "_test.go"
