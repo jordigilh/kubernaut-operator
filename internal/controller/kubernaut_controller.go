@@ -4062,7 +4062,10 @@ func (r *KubernautReconciler) validateTLSWebhookReadiness(
 // certificate is verified to chain to it, and every write goes through the
 // resource ownership gate like the ensure path. A NotFound configuration is
 // tolerated because the ensure step ran first; the subsequent validate re-read
-// surfaces a genuine deletion.
+// surfaces a genuine deletion. When both configurations are already fully
+// populated but unattributed, the fast path delegates to
+// stampMatchingAuthWebhookCABundles so retained state whose entries already
+// equal the verified bundle still receives the ownership annotations.
 func (r *KubernautReconciler) bootstrapWebhookCABundles(
 	ctx context.Context,
 	kn *kubernautv1alpha2.Kubernaut,
@@ -4076,7 +4079,18 @@ func (r *KubernautReconciler) bootstrapWebhookCABundles(
 	validatingManaged := validating.Annotations[resources.AnnotationAuthWebhookCABundleEntries]
 	if webhookCABundleReadyMutating(mutating.Webhooks) == nil && webhookCABundleReadyValidating(validating.Webhooks) == nil &&
 		mutatingManaged == "" && validatingManaged == "" {
-		return nil
+		// Both configurations sit in the kubernaut#722 retained state: fully
+		// populated by a foreign writer, unattributed. Attribution is best
+		// effort here: an unavailable verified bundle leaves the state as it
+		// was, because the readiness validation fails closed on unusable
+		// secrets elsewhere in the reconcile.
+		bundle, _, err := r.authWebhookBootstrapBundle(ctx, kn, material)
+		if err != nil {
+			logf.FromContext(ctx).Info("skipping AuthWebhook caBundle ownership stamp: no verified bundle",
+				"error", err.Error(), "generation", kn.Generation, "resourceVersion", kn.ResourceVersion)
+			return nil
+		}
+		return r.stampMatchingAuthWebhookCABundles(ctx, kn, mutating, validating, bundle)
 	}
 	// Defense in depth: the ensure path already ran the ownership gate, but the
 	// bootstrap writes trust material, so it re-authorizes on its own.
@@ -4108,7 +4122,89 @@ func (r *KubernautReconciler) bootstrapWebhookCABundles(
 		}
 		r.recordWebhookCABundleBootstrap(ctx, kn, secretName, validatingChanged)
 	}
+	// The refresh pass never stamps a configuration whose entries a foreign
+	// writer already filled: with nothing to fill or rotate it reports zero
+	// changes. The per-configuration attribution pass closes that gap, and
+	// also converges the half left unattributed when a prior stamp write
+	// failed mid-pair.
+	return r.stampMatchingAuthWebhookCABundles(ctx, kn, mutating, validating, bundle)
+}
+
+// stampMatchingAuthWebhookCABundles attributes each ready-but-unattributed
+// AuthWebhook configuration to the operator when every entry byte-equals the
+// verified Secret ca.crt (kubernaut-operator#722): it stamps the ownership
+// annotations without rewriting the bundle bytes. Eligibility is evaluated
+// per configuration so a partial write failure still converges the other on
+// retry. Entries that differ from, or merely contain, the verified bundle
+// stay unattributed per the never-claim-foreign contract (kubernaut#701).
+func (r *KubernautReconciler) stampMatchingAuthWebhookCABundles(
+	ctx context.Context,
+	kn *kubernautv1alpha2.Kubernaut,
+	mutating *admissionregistrationv1.MutatingWebhookConfiguration,
+	validating *admissionregistrationv1.ValidatingWebhookConfiguration,
+	bundle []byte,
+) error {
+	// Defense in depth: the stamp writes attribution the harness gate trusts,
+	// so it re-authorizes like the bootstrap's own writes do, before writing
+	// anything.
+	for _, object := range []client.Object{mutating, validating} {
+		if err := r.checkResourceOwnership(ctx, kn, object, false); err != nil {
+			return err
+		}
+	}
+	revision := resources.CABundleRevision(bundle)
+	if matched, names := authWebhookCABundlesMatchMutating(mutating.Webhooks, bundle); matched &&
+		mutating.Annotations[resources.AnnotationAuthWebhookCABundleEntries] == "" {
+		stampAuthWebhookCABundleOwnership(mutating, revision, names)
+		if err := r.Update(ctx, mutating); err != nil {
+			return fmt.Errorf("stamping AuthWebhook MutatingWebhookConfiguration CA bundle ownership: %w", err)
+		}
+		logf.FromContext(ctx).Info("stamped AuthWebhook MutatingWebhookConfiguration CA bundle ownership",
+			"name", mutating.Name, "revision", revision,
+			"generation", kn.Generation, "resourceVersion", kn.ResourceVersion)
+	}
+	if matched, names := authWebhookCABundlesMatchValidating(validating.Webhooks, bundle); matched &&
+		validating.Annotations[resources.AnnotationAuthWebhookCABundleEntries] == "" {
+		stampAuthWebhookCABundleOwnership(validating, revision, names)
+		if err := r.Update(ctx, validating); err != nil {
+			return fmt.Errorf("stamping AuthWebhook ValidatingWebhookConfiguration CA bundle ownership: %w", err)
+		}
+		logf.FromContext(ctx).Info("stamped AuthWebhook ValidatingWebhookConfiguration CA bundle ownership",
+			"name", validating.Name, "revision", revision,
+			"generation", kn.Generation, "resourceVersion", kn.ResourceVersion)
+	}
 	return nil
+}
+
+// authWebhookCABundlesMatchMutating reports whether every entry's caBundle
+// byte-equals the verified bundle, and the comma-joined entry names that would
+// be claimed as managed.
+func authWebhookCABundlesMatchMutating(webhooks []admissionregistrationv1.MutatingWebhook, bundle []byte) (bool, string) {
+	if len(webhooks) == 0 {
+		return false, ""
+	}
+	names := make([]string, 0, len(webhooks))
+	for index := range webhooks {
+		if !bytes.Equal(webhooks[index].ClientConfig.CABundle, bundle) {
+			return false, ""
+		}
+		names = append(names, webhooks[index].Name)
+	}
+	return true, strings.Join(names, ",")
+}
+
+func authWebhookCABundlesMatchValidating(webhooks []admissionregistrationv1.ValidatingWebhook, bundle []byte) (bool, string) {
+	if len(webhooks) == 0 {
+		return false, ""
+	}
+	names := make([]string, 0, len(webhooks))
+	for index := range webhooks {
+		if !bytes.Equal(webhooks[index].ClientConfig.CABundle, bundle) {
+			return false, ""
+		}
+		names = append(names, webhooks[index].Name)
+	}
+	return true, strings.Join(names, ",")
 }
 
 // authWebhookWebhookConfigurations reads both live AuthWebhook webhook
