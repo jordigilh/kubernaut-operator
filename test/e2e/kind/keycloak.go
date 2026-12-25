@@ -79,6 +79,35 @@ func ValidateQualificationRealmScopeReferences() error {
 	return nil
 }
 
+// ValidateQualificationRealmScopeDescriptions enforces Keycloak's H2 255-char
+// DESCRIPTION column limit on every clientScope description (#723 follow-up).
+// Keycloak's --import-realm batches ALL clientScope upserts together, so one
+// oversized description aborts the whole realm import and the Keycloak pod
+// never becomes ready. Receipt: kubernaut#2945's first CI run — the 443-char
+// offline_access description here (mirrored upstream at 478 chars) failed all
+// Keycloak-deploying E2E lanes at deployment rollout while unrelated lanes
+// and the adjacent PR stayed green.
+func ValidateQualificationRealmScopeDescriptions() error {
+	var realm struct {
+		ClientScopes []struct {
+			Name        string `json:"name"`
+			Description string `json:"description"`
+		} `json:"clientScopes"`
+	}
+	if err := json.Unmarshal([]byte(qualificationKeycloakRealm), &realm); err != nil {
+		return fmt.Errorf("parsing embedded Keycloak realm: %w", err)
+	}
+	for _, scope := range realm.ClientScopes {
+		if len(scope.Description) > 255 {
+			// H2's DESCRIPTION column limit is 255; one oversized
+			// description aborts the whole realm import batch.
+			return fmt.Errorf("client scope %q description is %d chars, over the 255-char limit",
+				scope.Name, len(scope.Description))
+		}
+	}
+	return nil
+}
+
 const (
 	qualificationKeycloakRealmName = "kubernaut-demo"
 	qualificationKeycloakTLSSecret = "keycloak-tls" //nolint:gosec // Kubernetes object name, not secret material

@@ -31,4 +31,13 @@ var _ = Describe("Keycloak realm fixture", func() {
 	It("defines every client scope its clients reference", func() {
 		Expect(kind.ValidateQualificationRealmScopeReferences()).To(Succeed())
 	})
+
+	// #723 follow-up: Keycloak's import batches ALL clientScope upserts
+	// together, so one description over H2's 255-char DESCRIPTION limit
+	// aborts the whole realm import and the Keycloak pod never becomes
+	// ready (receipt: kubernaut#2945's first CI run failed every
+	// Keycloak-deploying lane at rollout with a 443/478-char description).
+	It("keeps every clientScope description under the H2 255-char limit", func() {
+		Expect(kind.ValidateQualificationRealmScopeDescriptions()).To(Succeed())
+	})
 })
