@@ -20,7 +20,22 @@ Stamp the ownership annotations **without rewriting bundle bytes** when:
 
 - the entries annotation is empty (nothing is claimed as managed), and
 - **every** entry's `caBundle` byte-equals the verified Secret `ca.crt` (`bytes.Equal`), and
-- the current annotations differ from the desired stamp (idempotent no-op otherwise).
+- the configuration is ready (implied by the byte match).
+
+Eligibility is evaluated **per configuration**, and the attribution pass runs both on the
+retained-state fast path and after the regular refresh pass, so a stamp write that fails
+mid-pair converges the stranded half on retry (the joint gate would otherwise make the
+half-stamped state permanent — adversarial review finding, 2026-12-25).
+
+### Rotation-authority transfer in cert-manager mode (intended)
+
+In cert-manager provisioning mode, cainjector writes entries that byte-equal the verified
+bundle by construction, so the stamp claims them and the operator becomes the rotation
+authority on the next ca.crt rotation. This is intended: the issue enumerates cainjector
+among the foreign writers of the retained state, and the harness gate requires the
+attribution regardless of writer. The operator's rotation writes preserve cainjector's
+material via `AuthWebhookCABundleOverlap`, and a cainjector rewrite after an operator
+rotation simply re-triggers convergence on the next reconcile.
 
 Rationale: byte-equality with the verified bundle is indistinguishable from operator-written
 material, and a later rotation keeps such entries in sync, so claiming them is safe. Entries that
@@ -67,6 +82,10 @@ RED (unit, `internal/controller/webhook_cabundle_bootstrap_test.go`):
 | UT-TLS-2759-018 | mixed equal/unequal entries: no stamp — partial claims forbidden |
 | UT-TLS-2759-019 | verified bundle unreadable on the stamp path: returns nil, no new failure mode |
 | UT-TLS-2759-020 | foreign revision annotation present (entries empty) + all entries equal: stamp corrected |
+| UT-TLS-2759-021 | foreign-owned configuration in the retained state: the stamp pass's own ownership gate refuses before any write |
+| UT-TLS-2759-022 | stamp write fails mid-pair: the stranded half converges on retry (per-configuration eligibility) |
+| UT-TLS-2759-023 | mutating stamp write fault surfaces with the stamp error wrap |
+| UT-TLS-2759-024 | empty webhook list: never claimed (both configuration kinds) |
 
 RED (integration): IT-TLS-2759-002 — pre-existing configuration with harness-written ca.crt
 bytes and no annotations is attributed through the production reconcile path.
