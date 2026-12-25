@@ -114,6 +114,9 @@
         "web-origins",
         "groups",
         "kubernaut-apifrontend-audience"
+      ],
+      "optionalClientScopes": [
+        "offline_access"
       ]
     },
     {

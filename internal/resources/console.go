@@ -459,6 +459,11 @@ func ConsoleOAuth2ProxyConfigMap(kn *kubernautv1alpha2.Kubernaut) (*corev1.Confi
 				ClaimSource: &consoleOAuth2ProxyClaimSourceYAML{Claim: "access_token"},
 			}},
 		}},
+		// offline_access (#723): without it Keycloak mints no refresh token,
+		// so --cookie-refresh can only refresh while the 60-min access token
+		// lives and long e2e suites hard-expire mid-run. This only enables the
+		// standard OIDC refresh flow for an active session; it does not extend
+		// any token lifetime or weaken strictness.
 		Providers: []consoleOAuth2ProxyProviderYAML{{ //nolint:gosec // client credentials are environment placeholders, never secret values
 			ID:                       "oidc",
 			Type:                     "oidc",
@@ -467,7 +472,7 @@ func ConsoleOAuth2ProxyConfigMap(kn *kubernautv1alpha2.Kubernaut) (*corev1.Confi
 			CAFiles:                  []string{InterServiceTLSCAFileFor(kn)},
 			UseSystemTrustStore:      true,
 			OIDCConfig:               consoleOAuth2ProxyOIDCYAML{IssuerURL: issuerURL},
-			Scope:                    "openid email profile",
+			Scope:                    "openid email profile offline_access",
 			AdditionalClaims:         []string{"iss", "sub", "sid"},
 			SkipClaimsFromProfileURL: true,
 			BackendLogoutURL:         kn.Spec.Console.Auth.ProviderLogoutURL,
