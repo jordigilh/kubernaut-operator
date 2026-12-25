@@ -17,6 +17,9 @@ limitations under the License.
 package contract
 
 import (
+	"strconv"
+	"strings"
+
 	. "github.com/onsi/ginkgo/v2" //nolint:revive,staticcheck
 	. "github.com/onsi/gomega"    //nolint:revive,staticcheck
 
@@ -39,5 +42,19 @@ var _ = Describe("Keycloak realm fixture", func() {
 	// Keycloak-deploying lane at rollout with a 443/478-char description).
 	It("keeps every clientScope description under the H2 255-char limit", func() {
 		Expect(kind.ValidateQualificationRealmScopeDescriptions()).To(Succeed())
+	})
+
+	// Boundary probes for the same limit: 255 chars passes, 256 fails, and
+	// the failure names the offending scope.
+	It("rejects clientScope descriptions over the H2 255-char limit", func() {
+		mk := func(description string) string {
+			realm := `{"clientScopes":[{"name":"probe","description":` + strconv.Quote(description) + `}]}`
+			return realm
+		}
+
+		Expect(kind.ValidateRealmScopeDescriptionLimits(mk(strings.Repeat("x", 255)))).To(Succeed())
+
+		err := kind.ValidateRealmScopeDescriptionLimits(mk(strings.Repeat("x", 256)))
+		Expect(err).To(MatchError(ContainSubstring(`client scope "probe" description is 256 chars`)))
 	})
 })

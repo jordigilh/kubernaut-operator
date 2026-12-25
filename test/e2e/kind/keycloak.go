@@ -88,13 +88,20 @@ func ValidateQualificationRealmScopeReferences() error {
 // Keycloak-deploying E2E lanes at deployment rollout while unrelated lanes
 // and the adjacent PR stayed green.
 func ValidateQualificationRealmScopeDescriptions() error {
+	return ValidateRealmScopeDescriptionLimits(qualificationKeycloakRealm)
+}
+
+// ValidateRealmScopeDescriptionLimits checks an arbitrary realm document so
+// tests can probe the boundary (255 passes, 256 fails) instead of only the
+// positive arm against the already-fixed fixture.
+func ValidateRealmScopeDescriptionLimits(realmJSON string) error {
 	var realm struct {
 		ClientScopes []struct {
 			Name        string `json:"name"`
 			Description string `json:"description"`
 		} `json:"clientScopes"`
 	}
-	if err := json.Unmarshal([]byte(qualificationKeycloakRealm), &realm); err != nil {
+	if err := json.Unmarshal([]byte(realmJSON), &realm); err != nil {
 		return fmt.Errorf("parsing embedded Keycloak realm: %w", err)
 	}
 	for _, scope := range realm.ClientScopes {
