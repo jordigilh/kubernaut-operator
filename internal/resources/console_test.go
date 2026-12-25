@@ -412,7 +412,10 @@ var _ = Describe("Console Resources", func() {
 			Expect(string(provider.ClientID)).To(Equal("${OAUTH2_PROXY_CLIENT_ID}"))
 			Expect(string(provider.ClientSecret)).To(Equal("${OAUTH2_PROXY_CLIENT_SECRET}"))
 			Expect(provider.OIDCConfig.IssuerURL).To(Equal(kn.Spec.ConsoleIssuerURL()))
-			Expect(provider.Scope).To(Equal("openid email profile"))
+			// #723: offline_access must be in the scope set so oauth2-proxy
+			// obtains a refresh token and can refresh past the IdP access
+			// token lifespan; --cookie-refresh is already rendered.
+			Expect(provider.Scope).To(Equal("openid email profile offline_access"))
 			Expect(provider.CAFiles).To(ConsistOf(InterServiceTLSCAFileFor(kn)))
 			Expect(provider.UseSystemTrustStore).To(BeTrue())
 			Expect(provider.AdditionalClaims).To(Equal([]string{"iss", "sub", "sid"}))
