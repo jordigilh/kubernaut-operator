@@ -19,6 +19,7 @@ package kind
 import (
 	"context"
 	_ "embed"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"time"
@@ -38,6 +39,45 @@ import (
 //
 //go:embed keycloak-realm-demo.json
 var qualificationKeycloakRealm string
+
+// ValidateQualificationRealmScopeReferences checks that every client scope
+// referenced by a client in the embedded realm (defaultClientScopes and
+// optionalClientScopes) resolves to an entry in the realm's clientScopes.
+// Hand-authored realm imports do not auto-seed Keycloak's standard scopes
+// (see the profile scope's description in the realm file), so an undefined
+// reference is dead config: Keycloak rejects the matching scope request
+// with invalid_scope at login time. Caught for #723, where the console
+// oauth2-proxy began requesting offline_access.
+func ValidateQualificationRealmScopeReferences() error {
+	var realm struct {
+		Clients []struct {
+			ClientID             string   `json:"clientId"`
+			DefaultClientScopes  []string `json:"defaultClientScopes"`
+			OptionalClientScopes []string `json:"optionalClientScopes"`
+		} `json:"clients"`
+		ClientScopes []struct {
+			Name string `json:"name"`
+		} `json:"clientScopes"`
+	}
+	if err := json.Unmarshal([]byte(qualificationKeycloakRealm), &realm); err != nil {
+		return fmt.Errorf("parsing embedded Keycloak realm: %w", err)
+	}
+	defined := make(map[string]struct{}, len(realm.ClientScopes))
+	for _, scope := range realm.ClientScopes {
+		defined[scope.Name] = struct{}{}
+	}
+	for _, client := range realm.Clients {
+		referenced := make([]string, 0, len(client.DefaultClientScopes)+len(client.OptionalClientScopes))
+		referenced = append(referenced, client.DefaultClientScopes...)
+		referenced = append(referenced, client.OptionalClientScopes...)
+		for _, scope := range referenced {
+			if _, ok := defined[scope]; !ok {
+				return fmt.Errorf("client %q references undefined client scope %q", client.ClientID, scope)
+			}
+		}
+	}
+	return nil
+}
 
 const (
 	qualificationKeycloakRealmName = "kubernaut-demo"
