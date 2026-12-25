@@ -26,6 +26,7 @@ import (
 	"encoding/pem"
 	"fmt"
 	"math/big"
+	"strings"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -577,7 +578,527 @@ var _ = Describe("AuthWebhook webhook caBundle bootstrap convergence", Label("un
 			Expect(converged.Webhooks[index].ClientConfig.CABundle).To(HavePrefix(string(expected)))
 		}
 	})
+
+	It("UT-TLS-2759-016 BR-TLS-2759: stamps ownership on unstamped configurations whose entries already equal the verified ca.crt", func() {
+		kn := certManagerLifecycleCR("Issuer")
+		secrets := authWebhookBootstrapSecrets(kn)
+		expected := authWebhookBootstrapSecret(secrets).Data["ca.crt"]
+		updates := 0
+		r := businessUnitReconciler(kn, interceptor.Funcs{Update: func(ctx context.Context, api client.WithWatch,
+			object client.Object, options ...client.UpdateOption) error {
+			switch object.(type) {
+			case *admissionv1.MutatingWebhookConfiguration, *admissionv1.ValidatingWebhookConfiguration:
+				updates++
+			}
+			return api.Update(ctx, object, options...)
+		}})
+		for _, secret := range secrets {
+			Expect(r.Create(ctx, secret)).To(Succeed())
+		}
+		// kubernaut#722: a foreign writer (administrator, cainjector, or the
+		// pre-#2764 kubernaut E2E harness) filled every entry with bytes that
+		// already equal the verified Secret ca.crt. The bootstrap must stamp
+		// the ownership annotations without rewriting the bundle bytes.
+		for _, object := range []client.Object{
+			resources.MutatingWebhookConfigurationWithCertManagerInjection(kn),
+			resources.ValidatingWebhookConfigurationWithCertManagerInjection(kn),
+		} {
+			Expect(r.Create(ctx, object)).To(Succeed())
+			Expect(r.Get(ctx, client.ObjectKeyFromObject(object), object)).To(Succeed())
+			object.SetAnnotations(nil)
+			switch config := object.(type) {
+			case *admissionv1.MutatingWebhookConfiguration:
+				for index := range config.Webhooks {
+					config.Webhooks[index].ClientConfig.CABundle = append([]byte(nil), expected...)
+				}
+			case *admissionv1.ValidatingWebhookConfiguration:
+				for index := range config.Webhooks {
+					config.Webhooks[index].ClientConfig.CABundle = append([]byte(nil), expected...)
+				}
+			}
+			Expect(r.Update(ctx, object)).To(Succeed())
+		}
+
+		material, err := resources.ResolveTLSMaterial(kn)
+		Expect(err).NotTo(HaveOccurred())
+		updates = 0 // exclude the fixture's own writes from the count
+		Expect(r.bootstrapWebhookCABundles(ctx, kn, material)).To(Succeed())
+
+		mutating := &admissionv1.MutatingWebhookConfiguration{}
+		Expect(r.Get(ctx, client.ObjectKey{Name: kn.Namespace + "-authwebhook-mutating"}, mutating)).To(Succeed())
+		Expect(mutating.Annotations).To(SatisfyAll(
+			HaveKeyWithValue(resources.AnnotationAuthWebhookCABundleRevision, resources.CABundleRevision(expected)),
+			HaveKeyWithValue(resources.AnnotationAuthWebhookCABundleEntries, authWebhookEntryNames(mutating.Webhooks)),
+		))
+		for index := range mutating.Webhooks {
+			Expect(mutating.Webhooks[index].ClientConfig.CABundle).To(Equal(expected), "the stamp must not rewrite bundle bytes")
+		}
+		validating := &admissionv1.ValidatingWebhookConfiguration{}
+		Expect(r.Get(ctx, client.ObjectKey{Name: kn.Namespace + "-authwebhook-validating"}, validating)).To(Succeed())
+		Expect(validating.Annotations).To(SatisfyAll(
+			HaveKeyWithValue(resources.AnnotationAuthWebhookCABundleRevision, resources.CABundleRevision(expected)),
+			HaveKeyWithValue(resources.AnnotationAuthWebhookCABundleEntries, authWebhookValidatingEntryNames(validating.Webhooks)),
+		))
+		Expect(updates).To(Equal(2), "each configuration is stamped exactly once")
+
+		// Idempotence: a second pass over already-attributed state writes nothing.
+		Expect(r.bootstrapWebhookCABundles(ctx, kn, material)).To(Succeed())
+		Expect(updates).To(Equal(2))
+	})
+
+	It("UT-TLS-2759-017 BR-TLS-2759: never stamps ownership on foreign-written entries that differ from the verified ca.crt", func() {
+		kn := certManagerLifecycleCR("Issuer")
+		secrets := authWebhookBootstrapSecrets(kn)
+		expected := authWebhookBootstrapSecret(secrets).Data["ca.crt"]
+		foreign := unrelatedAuthWebhookCAPEM()
+		updates := 0
+		r := businessUnitReconciler(kn, interceptor.Funcs{Update: func(ctx context.Context, api client.WithWatch,
+			object client.Object, options ...client.UpdateOption) error {
+			switch object.(type) {
+			case *admissionv1.MutatingWebhookConfiguration, *admissionv1.ValidatingWebhookConfiguration:
+				updates++
+			}
+			return api.Update(ctx, object, options...)
+		}})
+		for _, secret := range secrets {
+			Expect(r.Create(ctx, secret)).To(Succeed())
+		}
+		for _, object := range []client.Object{
+			resources.MutatingWebhookConfigurationWithCertManagerInjection(kn),
+			resources.ValidatingWebhookConfigurationWithCertManagerInjection(kn),
+		} {
+			Expect(r.Create(ctx, object)).To(Succeed())
+			Expect(r.Get(ctx, client.ObjectKeyFromObject(object), object)).To(Succeed())
+			object.SetAnnotations(nil)
+			switch config := object.(type) {
+			case *admissionv1.MutatingWebhookConfiguration:
+				for index := range config.Webhooks {
+					config.Webhooks[index].ClientConfig.CABundle = append([]byte(nil), foreign...)
+				}
+			case *admissionv1.ValidatingWebhookConfiguration:
+				for index := range config.Webhooks {
+					config.Webhooks[index].ClientConfig.CABundle = append([]byte(nil), foreign...)
+				}
+			}
+			Expect(r.Update(ctx, object)).To(Succeed())
+		}
+
+		material, err := resources.ResolveTLSMaterial(kn)
+		Expect(err).NotTo(HaveOccurred())
+		updates = 0 // exclude the fixture's own writes from the count
+		Expect(r.bootstrapWebhookCABundles(ctx, kn, material)).To(Succeed())
+
+		liveMutating := &admissionv1.MutatingWebhookConfiguration{}
+		Expect(r.Get(ctx, client.ObjectKey{Name: kn.Namespace + "-authwebhook-mutating"}, liveMutating)).To(Succeed())
+		Expect(liveMutating.Annotations).NotTo(HaveKey(resources.AnnotationAuthWebhookCABundleRevision),
+			"foreign material must stay unattributed")
+		liveValidating := &admissionv1.ValidatingWebhookConfiguration{}
+		Expect(r.Get(ctx, client.ObjectKey{Name: kn.Namespace + "-authwebhook-validating"}, liveValidating)).To(Succeed())
+		Expect(liveValidating.Annotations).NotTo(HaveKey(resources.AnnotationAuthWebhookCABundleRevision),
+			"foreign material must stay unattributed")
+		Expect(updates).To(BeZero(), "no configuration may be written")
+		Expect(foreign).NotTo(Equal(expected))
+	})
+
+	It("UT-TLS-2759-018 BR-TLS-2759: never stamps ownership when only some entries equal the verified ca.crt", func() {
+		kn := certManagerLifecycleCR("Issuer")
+		secrets := authWebhookBootstrapSecrets(kn)
+		expected := authWebhookBootstrapSecret(secrets).Data["ca.crt"]
+		foreign := unrelatedAuthWebhookCAPEM()
+		updates := 0
+		r := businessUnitReconciler(kn, interceptor.Funcs{Update: func(ctx context.Context, api client.WithWatch,
+			object client.Object, options ...client.UpdateOption) error {
+			switch object.(type) {
+			case *admissionv1.MutatingWebhookConfiguration, *admissionv1.ValidatingWebhookConfiguration:
+				updates++
+			}
+			return api.Update(ctx, object, options...)
+		}})
+		for _, secret := range secrets {
+			Expect(r.Create(ctx, secret)).To(Succeed())
+		}
+		// Mixed state: one harness-written entry matching the Secret ca.crt,
+		// every other entry foreign-written. A partial claim is forbidden.
+		mutating := resources.MutatingWebhookConfigurationWithCertManagerInjection(kn)
+		mutating.Annotations = nil
+		for index := range mutating.Webhooks {
+			if index == 0 {
+				mutating.Webhooks[index].ClientConfig.CABundle = append([]byte(nil), expected...)
+				continue
+			}
+			mutating.Webhooks[index].ClientConfig.CABundle = append([]byte(nil), foreign...)
+		}
+		Expect(r.Create(ctx, mutating)).To(Succeed())
+		validating := resources.ValidatingWebhookConfigurationWithCertManagerInjection(kn)
+		validating.Annotations = nil
+		for index := range validating.Webhooks {
+			validating.Webhooks[index].ClientConfig.CABundle = append([]byte(nil), foreign...)
+		}
+		Expect(r.Create(ctx, validating)).To(Succeed())
+
+		material, err := resources.ResolveTLSMaterial(kn)
+		Expect(err).NotTo(HaveOccurred())
+		updates = 0 // exclude the fixture's own writes from the count
+		Expect(r.bootstrapWebhookCABundles(ctx, kn, material)).To(Succeed())
+
+		live := &admissionv1.MutatingWebhookConfiguration{}
+		Expect(r.Get(ctx, client.ObjectKey{Name: kn.Namespace + "-authwebhook-mutating"}, live)).To(Succeed())
+		Expect(live.Annotations).NotTo(HaveKey(resources.AnnotationAuthWebhookCABundleRevision),
+			"a configuration with any non-matching entry stays unattributed")
+		Expect(updates).To(BeZero())
+	})
+
+	It("UT-TLS-2759-019 BR-TLS-2759: keeps the stamp path silent when the verified bundle is unreadable", func() {
+		kn := certManagerLifecycleCR("Issuer")
+		secrets := authWebhookBootstrapSecrets(kn)
+		expected := authWebhookBootstrapSecret(secrets).Data["ca.crt"]
+		// The authwebhook-tls secret is absent: the pre-existing behavior for
+		// ready-but-unmanaged configurations was a no-op, and attribution is
+		// impossible without a verified bundle, so the stamp path must not
+		// introduce a new failure mode.
+		r := businessUnitReconciler(kn, interceptor.Funcs{})
+		for _, object := range []client.Object{
+			resources.MutatingWebhookConfigurationWithCertManagerInjection(kn),
+			resources.ValidatingWebhookConfigurationWithCertManagerInjection(kn),
+		} {
+			Expect(r.Create(ctx, object)).To(Succeed())
+			Expect(r.Get(ctx, client.ObjectKeyFromObject(object), object)).To(Succeed())
+			object.SetAnnotations(nil)
+			switch config := object.(type) {
+			case *admissionv1.MutatingWebhookConfiguration:
+				for index := range config.Webhooks {
+					config.Webhooks[index].ClientConfig.CABundle = append([]byte(nil), expected...)
+				}
+			case *admissionv1.ValidatingWebhookConfiguration:
+				for index := range config.Webhooks {
+					config.Webhooks[index].ClientConfig.CABundle = append([]byte(nil), expected...)
+				}
+			}
+			Expect(r.Update(ctx, object)).To(Succeed())
+		}
+
+		material, err := resources.ResolveTLSMaterial(kn)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(r.bootstrapWebhookCABundles(ctx, kn, material)).To(Succeed())
+		live := &admissionv1.MutatingWebhookConfiguration{}
+		Expect(r.Get(ctx, client.ObjectKey{Name: kn.Namespace + "-authwebhook-mutating"}, live)).To(Succeed())
+		Expect(live.Annotations).NotTo(HaveKey(resources.AnnotationAuthWebhookCABundleRevision))
+	})
+
+	It("UT-TLS-2759-020 BR-TLS-2759: corrects a foreign revision annotation when every entry equals the verified ca.crt", func() {
+		kn := certManagerLifecycleCR("Issuer")
+		secrets := authWebhookBootstrapSecrets(kn)
+		expected := authWebhookBootstrapSecret(secrets).Data["ca.crt"]
+		r := businessUnitReconciler(kn, interceptor.Funcs{})
+		for _, secret := range secrets {
+			Expect(r.Create(ctx, secret)).To(Succeed())
+		}
+		for _, object := range []client.Object{
+			resources.MutatingWebhookConfigurationWithCertManagerInjection(kn),
+			resources.ValidatingWebhookConfigurationWithCertManagerInjection(kn),
+		} {
+			Expect(r.Create(ctx, object)).To(Succeed())
+			Expect(r.Get(ctx, client.ObjectKeyFromObject(object), object)).To(Succeed())
+			object.SetAnnotations(map[string]string{resources.AnnotationAuthWebhookCABundleRevision: "foreign-writer-revision"})
+			switch config := object.(type) {
+			case *admissionv1.MutatingWebhookConfiguration:
+				for index := range config.Webhooks {
+					config.Webhooks[index].ClientConfig.CABundle = append([]byte(nil), expected...)
+				}
+			case *admissionv1.ValidatingWebhookConfiguration:
+				for index := range config.Webhooks {
+					config.Webhooks[index].ClientConfig.CABundle = append([]byte(nil), expected...)
+				}
+			}
+			Expect(r.Update(ctx, object)).To(Succeed())
+		}
+
+		material, err := resources.ResolveTLSMaterial(kn)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(r.bootstrapWebhookCABundles(ctx, kn, material)).To(Succeed())
+
+		mutating := &admissionv1.MutatingWebhookConfiguration{}
+		Expect(r.Get(ctx, client.ObjectKey{Name: kn.Namespace + "-authwebhook-mutating"}, mutating)).To(Succeed())
+		Expect(mutating.Annotations).To(HaveKeyWithValue(resources.AnnotationAuthWebhookCABundleRevision,
+			resources.CABundleRevision(expected)))
+		Expect(mutating.Annotations).To(HaveKeyWithValue(resources.AnnotationAuthWebhookCABundleEntries,
+			authWebhookEntryNames(mutating.Webhooks)))
+		validating := &admissionv1.ValidatingWebhookConfiguration{}
+		Expect(r.Get(ctx, client.ObjectKey{Name: kn.Namespace + "-authwebhook-validating"}, validating)).To(Succeed())
+		Expect(validating.Annotations).To(HaveKeyWithValue(resources.AnnotationAuthWebhookCABundleRevision,
+			resources.CABundleRevision(expected)))
+		Expect(validating.Annotations).To(HaveKeyWithValue(resources.AnnotationAuthWebhookCABundleEntries,
+			authWebhookValidatingEntryNames(validating.Webhooks)))
+	})
+
+	It("UT-TLS-2759-021 BR-TLS-2759: refuses to stamp webhook configurations outside the ownership contract", func() {
+		kn := certManagerLifecycleCR("Issuer")
+		secrets := authWebhookBootstrapSecrets(kn)
+		expected := authWebhookBootstrapSecret(secrets).Data["ca.crt"]
+		r := businessUnitReconciler(kn, interceptor.Funcs{})
+		for _, secret := range secrets {
+			Expect(r.Create(ctx, secret)).To(Succeed())
+		}
+		// Both configurations sit in the retained state (ready, unattributed,
+		// matching), but the mutating one is foreign-owned: the stamp pass's
+		// own gate must refuse it before anything is written.
+		foreign := resources.MutatingWebhookConfigurationWithCertManagerInjection(kn)
+		foreign.Labels = map[string]string{"foreign-owner": "true"}
+		foreign.Annotations = nil
+		for index := range foreign.Webhooks {
+			foreign.Webhooks[index].ClientConfig.CABundle = append([]byte(nil), expected...)
+		}
+		Expect(r.Create(ctx, foreign)).To(Succeed())
+		validating := resources.ValidatingWebhookConfigurationWithCertManagerInjection(kn)
+		validating.Annotations = nil
+		for index := range validating.Webhooks {
+			validating.Webhooks[index].ClientConfig.CABundle = append([]byte(nil), expected...)
+		}
+		Expect(r.Create(ctx, validating)).To(Succeed())
+
+		material, err := resources.ResolveTLSMaterial(kn)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(r.bootstrapWebhookCABundles(ctx, kn, material)).To(MatchError(ContainSubstring("ownership check")))
+
+		live := &admissionv1.MutatingWebhookConfiguration{}
+		Expect(r.Get(ctx, client.ObjectKey{Name: kn.Namespace + "-authwebhook-mutating"}, live)).To(Succeed())
+		Expect(live.Annotations).NotTo(HaveKey(resources.AnnotationAuthWebhookCABundleRevision),
+			"an unauthorized object must not be stamped")
+	})
+
+	It("UT-TLS-2759-024 BR-TLS-2759: never stamps a configuration whose webhook list is empty", func() {
+		kn := certManagerLifecycleCR("Issuer")
+		secrets := authWebhookBootstrapSecrets(kn)
+		expected := authWebhookBootstrapSecret(secrets).Data["ca.crt"]
+		material, err := resources.ResolveTLSMaterial(kn)
+		Expect(err).NotTo(HaveOccurred())
+
+		// A degenerate MutatingWebhookConfiguration with zero webhooks beside a
+		// managed validating configuration: the refresh pass reports nothing to
+		// do, and the attribution pass must not claim an empty entry set.
+		r := businessUnitReconciler(kn, interceptor.Funcs{})
+		for _, secret := range secrets {
+			Expect(r.Create(ctx, secret)).To(Succeed())
+		}
+		emptyMutating := resources.MutatingWebhookConfigurationWithCertManagerInjection(kn)
+		emptyMutating.Annotations = nil
+		emptyMutating.Webhooks = nil
+		Expect(r.Create(ctx, emptyMutating)).To(Succeed())
+		managedValidating := resources.ValidatingWebhookConfigurationWithCertManagerInjection(kn)
+		managedValidating.Annotations = map[string]string{
+			resources.AnnotationAuthWebhookCABundleEntries:  managedValidating.Webhooks[0].Name,
+			resources.AnnotationAuthWebhookCABundleRevision: resources.CABundleRevision(expected),
+		}
+		for index := range managedValidating.Webhooks {
+			managedValidating.Webhooks[index].ClientConfig.CABundle = append([]byte(nil), expected...)
+		}
+		Expect(r.Create(ctx, managedValidating)).To(Succeed())
+		Expect(r.bootstrapWebhookCABundles(ctx, kn, material)).To(Succeed())
+		liveMutating := &admissionv1.MutatingWebhookConfiguration{}
+		Expect(r.Get(ctx, client.ObjectKey{Name: kn.Namespace + "-authwebhook-mutating"}, liveMutating)).To(Succeed())
+		Expect(liveMutating.Annotations).NotTo(HaveKey(resources.AnnotationAuthWebhookCABundleRevision),
+			"an empty webhook list has no entries to attribute")
+
+		// Mirror: a degenerate ValidatingWebhookConfiguration beside a managed
+		// mutating one.
+		r2 := businessUnitReconciler(kn, interceptor.Funcs{})
+		for _, secret := range secrets {
+			secretCopy := secret.DeepCopy()
+			secretCopy.ResourceVersion = ""
+			Expect(r2.Create(ctx, secretCopy)).To(Succeed())
+		}
+		managedMutating := resources.MutatingWebhookConfigurationWithCertManagerInjection(kn)
+		managedMutating.Annotations = map[string]string{
+			resources.AnnotationAuthWebhookCABundleEntries:  managedMutating.Webhooks[0].Name,
+			resources.AnnotationAuthWebhookCABundleRevision: resources.CABundleRevision(expected),
+		}
+		for index := range managedMutating.Webhooks {
+			managedMutating.Webhooks[index].ClientConfig.CABundle = append([]byte(nil), expected...)
+		}
+		Expect(r2.Create(ctx, managedMutating)).To(Succeed())
+		emptyValidating := resources.ValidatingWebhookConfigurationWithCertManagerInjection(kn)
+		emptyValidating.Annotations = nil
+		emptyValidating.Webhooks = nil
+		Expect(r2.Create(ctx, emptyValidating)).To(Succeed())
+		Expect(r2.bootstrapWebhookCABundles(ctx, kn, material)).To(Succeed())
+		liveValidating := &admissionv1.ValidatingWebhookConfiguration{}
+		Expect(r2.Get(ctx, client.ObjectKey{Name: kn.Namespace + "-authwebhook-validating"}, liveValidating)).To(Succeed())
+		Expect(liveValidating.Annotations).NotTo(HaveKey(resources.AnnotationAuthWebhookCABundleRevision),
+			"an empty webhook list has no entries to attribute")
+	})
+
+	It("UT-TLS-2759-025 BR-TLS-2759: refuses the stamp when only the validating configuration is foreign-owned", func() {
+		kn := certManagerLifecycleCR("Issuer")
+		secrets := authWebhookBootstrapSecrets(kn)
+		expected := authWebhookBootstrapSecret(secrets).Data["ca.crt"]
+		r := businessUnitReconciler(kn, interceptor.Funcs{})
+		for _, secret := range secrets {
+			Expect(r.Create(ctx, secret)).To(Succeed())
+		}
+		// Mirror of UT-TLS-2759-021: the mutating configuration is authorized
+		// and the validating one is foreign-owned. The gate must refuse the
+		// pair before either configuration is stamped.
+		authorizedMutating := resources.MutatingWebhookConfigurationWithCertManagerInjection(kn)
+		authorizedMutating.Annotations = nil
+		for index := range authorizedMutating.Webhooks {
+			authorizedMutating.Webhooks[index].ClientConfig.CABundle = append([]byte(nil), expected...)
+		}
+		Expect(r.Create(ctx, authorizedMutating)).To(Succeed())
+		foreignValidating := resources.ValidatingWebhookConfigurationWithCertManagerInjection(kn)
+		foreignValidating.Labels = map[string]string{"foreign-owner": "true"}
+		foreignValidating.Annotations = nil
+		for index := range foreignValidating.Webhooks {
+			foreignValidating.Webhooks[index].ClientConfig.CABundle = append([]byte(nil), expected...)
+		}
+		Expect(r.Create(ctx, foreignValidating)).To(Succeed())
+
+		material, err := resources.ResolveTLSMaterial(kn)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(r.bootstrapWebhookCABundles(ctx, kn, material)).To(MatchError(ContainSubstring("ownership check")))
+
+		liveMutating := &admissionv1.MutatingWebhookConfiguration{}
+		Expect(r.Get(ctx, client.ObjectKey{Name: kn.Namespace + "-authwebhook-mutating"}, liveMutating)).To(Succeed())
+		Expect(liveMutating.Annotations).NotTo(HaveKey(resources.AnnotationAuthWebhookCABundleRevision),
+			"no configuration may be stamped when its pair is unauthorized")
+		liveForeign := &admissionv1.ValidatingWebhookConfiguration{}
+		Expect(r.Get(ctx, client.ObjectKey{Name: kn.Namespace + "-authwebhook-validating"}, liveForeign)).To(Succeed())
+		Expect(liveForeign.Annotations).NotTo(HaveKey(resources.AnnotationAuthWebhookCABundleRevision),
+			"an unauthorized object must not be stamped")
+	})
+
+	It("UT-TLS-2759-022 BR-TLS-2759: converges the unattributed half when a stamp write fails mid-pair", func() {
+		kn := certManagerLifecycleCR("Issuer")
+		secrets := authWebhookBootstrapSecrets(kn)
+		expected := authWebhookBootstrapSecret(secrets).Data["ca.crt"]
+		denied := false
+		stampPass := false
+		r := businessUnitReconciler(kn, interceptor.Funcs{Update: func(ctx context.Context, api client.WithWatch,
+			object client.Object, options ...client.UpdateOption) error {
+			// Deny only the stamp pass's own validating write (entries are
+			// already populated in this fixture), and only once: the retry
+			// must converge the stranded half.
+			config, ok := object.(*admissionv1.ValidatingWebhookConfiguration)
+			if ok && stampPass && !denied && len(config.Webhooks) > 0 && len(config.Webhooks[0].ClientConfig.CABundle) > 0 {
+				denied = true
+				return fmt.Errorf("validating stamp denied")
+			}
+			return api.Update(ctx, object, options...)
+		}})
+		for _, secret := range secrets {
+			Expect(r.Create(ctx, secret)).To(Succeed())
+		}
+		for _, object := range []client.Object{
+			resources.MutatingWebhookConfigurationWithCertManagerInjection(kn),
+			resources.ValidatingWebhookConfigurationWithCertManagerInjection(kn),
+		} {
+			Expect(r.Create(ctx, object)).To(Succeed())
+			Expect(r.Get(ctx, client.ObjectKeyFromObject(object), object)).To(Succeed())
+			object.SetAnnotations(nil)
+			switch config := object.(type) {
+			case *admissionv1.MutatingWebhookConfiguration:
+				for index := range config.Webhooks {
+					config.Webhooks[index].ClientConfig.CABundle = append([]byte(nil), expected...)
+				}
+			case *admissionv1.ValidatingWebhookConfiguration:
+				for index := range config.Webhooks {
+					config.Webhooks[index].ClientConfig.CABundle = append([]byte(nil), expected...)
+				}
+			}
+			Expect(r.Update(ctx, object)).To(Succeed())
+		}
+
+		material, err := resources.ResolveTLSMaterial(kn)
+		Expect(err).NotTo(HaveOccurred())
+		// First pass: the mutating stamp lands, the validating write fails.
+		stampPass = true
+		Expect(r.bootstrapWebhookCABundles(ctx, kn, material)).To(MatchError(ContainSubstring(
+			"stamping AuthWebhook ValidatingWebhookConfiguration CA bundle ownership")))
+
+		// Retry: the mutating half is now attributed, so only the refresh path
+		// runs for it, but the stranded validating half must still converge.
+		Expect(r.bootstrapWebhookCABundles(ctx, kn, material)).To(Succeed())
+
+		liveMutating := &admissionv1.MutatingWebhookConfiguration{}
+		Expect(r.Get(ctx, client.ObjectKey{Name: kn.Namespace + "-authwebhook-mutating"}, liveMutating)).To(Succeed())
+		Expect(liveMutating.Annotations).To(HaveKeyWithValue(resources.AnnotationAuthWebhookCABundleRevision,
+			resources.CABundleRevision(expected)))
+		liveValidating := &admissionv1.ValidatingWebhookConfiguration{}
+		Expect(r.Get(ctx, client.ObjectKey{Name: kn.Namespace + "-authwebhook-validating"}, liveValidating)).To(Succeed())
+		Expect(liveValidating.Annotations).To(HaveKeyWithValue(resources.AnnotationAuthWebhookCABundleRevision,
+			resources.CABundleRevision(expected)),
+			"a stamp failure mid-pair must not permanently strand the other configuration")
+		for index := range liveValidating.Webhooks {
+			Expect(liveValidating.Webhooks[index].ClientConfig.CABundle).To(Equal(expected), "the stamp must not rewrite bundle bytes")
+		}
+	})
+
+	It("UT-TLS-2759-023 BR-TLS-2759: surfaces the mutating stamp write fault", func() {
+		kn := certManagerLifecycleCR("Issuer")
+		secrets := authWebhookBootstrapSecrets(kn)
+		expected := authWebhookBootstrapSecret(secrets).Data["ca.crt"]
+		stampPass := false
+		r := businessUnitReconciler(kn, interceptor.Funcs{Update: func(ctx context.Context, api client.WithWatch,
+			object client.Object, options ...client.UpdateOption) error {
+			config, ok := object.(*admissionv1.MutatingWebhookConfiguration)
+			if ok && stampPass && len(config.Webhooks) > 0 && len(config.Webhooks[0].ClientConfig.CABundle) > 0 {
+				return fmt.Errorf("mutating stamp denied")
+			}
+			return api.Update(ctx, object, options...)
+		}})
+		for _, secret := range secrets {
+			Expect(r.Create(ctx, secret)).To(Succeed())
+		}
+		for _, object := range []client.Object{
+			resources.MutatingWebhookConfigurationWithCertManagerInjection(kn),
+			resources.ValidatingWebhookConfigurationWithCertManagerInjection(kn),
+		} {
+			Expect(r.Create(ctx, object)).To(Succeed())
+			Expect(r.Get(ctx, client.ObjectKeyFromObject(object), object)).To(Succeed())
+			object.SetAnnotations(nil)
+			switch config := object.(type) {
+			case *admissionv1.MutatingWebhookConfiguration:
+				for index := range config.Webhooks {
+					config.Webhooks[index].ClientConfig.CABundle = append([]byte(nil), expected...)
+				}
+			case *admissionv1.ValidatingWebhookConfiguration:
+				for index := range config.Webhooks {
+					config.Webhooks[index].ClientConfig.CABundle = append([]byte(nil), expected...)
+				}
+			}
+			Expect(r.Update(ctx, object)).To(Succeed())
+		}
+
+		material, err := resources.ResolveTLSMaterial(kn)
+		Expect(err).NotTo(HaveOccurred())
+		stampPass = true
+		err = r.bootstrapWebhookCABundles(ctx, kn, material)
+		Expect(err).To(MatchError(ContainSubstring("mutating stamp denied")))
+		Expect(err).To(MatchError(ContainSubstring(
+			"stamping AuthWebhook MutatingWebhookConfiguration CA bundle ownership")))
+		liveValidating := &admissionv1.ValidatingWebhookConfiguration{}
+		Expect(r.Get(ctx, client.ObjectKey{Name: kn.Namespace + "-authwebhook-validating"}, liveValidating)).To(Succeed())
+		Expect(liveValidating.Annotations).NotTo(HaveKey(resources.AnnotationAuthWebhookCABundleRevision),
+			"a mutating stamp fault must fail before the validating half is written")
+	})
 })
+
+// authWebhookEntryNames renders the expected -entries annotation value for a
+// mutating configuration: every webhook name, in order, comma-joined.
+func authWebhookEntryNames(webhooks []admissionv1.MutatingWebhook) string {
+	names := make([]string, 0, len(webhooks))
+	for index := range webhooks {
+		names = append(names, webhooks[index].Name)
+	}
+	return strings.Join(names, ",")
+}
+
+func authWebhookValidatingEntryNames(webhooks []admissionv1.ValidatingWebhook) string {
+	names := make([]string, 0, len(webhooks))
+	for index := range webhooks {
+		names = append(names, webhooks[index].Name)
+	}
+	return strings.Join(names, ",")
+}
 
 var _ = Describe("AuthWebhook caBundle bootstrap wiring", Label("integration"), func() {
 	BeforeEach(func() {
@@ -666,5 +1187,75 @@ var _ = Describe("AuthWebhook caBundle bootstrap wiring", Label("integration"), 
 		jobs := &batchv1.JobList{}
 		Expect(r.List(ctx, jobs, client.InNamespace(kn.Namespace))).To(Succeed())
 		Expect(jobs.Items).To(HaveLen(1), "TLS convergence must unblock the migration phase")
+	})
+
+	It("IT-TLS-2759-002 BR-TLS-2759: stamps ownership annotations through the production reconcile path when a foreign writer already wrote matching bundles", func() {
+		kn := certManagerLifecycleCR("Issuer")
+		Expect(k8sClient.Create(ctx, kn)).To(Succeed())
+		Expect(k8sClient.Create(ctx, certManagerExternalLifecycleIssuer(kn))).To(Succeed())
+		r := newReconciler()
+		request := reconcile.Request{NamespacedName: client.ObjectKeyFromObject(kn)}
+		for range 2 {
+			_, err := r.Reconcile(ctx, request)
+			Expect(err).NotTo(HaveOccurred())
+		}
+		objects, err := resources.CertManagerTLSResources(kn)
+		Expect(err).NotTo(HaveOccurred())
+		for _, object := range objects {
+			if object.GetKind() != unitCertificateKind {
+				continue
+			}
+			live := object.DeepCopy()
+			Expect(r.Get(ctx, client.ObjectKeyFromObject(object), live)).To(Succeed())
+			live.Object["status"] = map[string]interface{}{"conditions": []interface{}{map[string]interface{}{
+				"type": "Ready", "status": "True",
+			}}}
+			Expect(r.Status().Update(ctx, live)).To(Succeed())
+		}
+		generator := kn.DeepCopy()
+		generator.Spec.TLS = kubernautv1alpha2.TLSConfigSpec{Mode: kubernautv1alpha2.TLSModeManual}
+		secrets, err := testRuntimeTLSSecrets(generator, nil, time.Now().Add(-time.Hour))
+		Expect(err).NotTo(HaveOccurred())
+		material, err := resources.ResolveTLSMaterial(kn)
+		Expect(err).NotTo(HaveOccurred())
+		secrets[0].Name = material.InternalCASecretName
+		secrets[0].Data[corev1.TLSCertKey] = append([]byte(nil), secrets[0].Data["ca.crt"]...)
+		var expected []byte
+		for _, secret := range secrets {
+			if secret.Name == authWebhookTLSSecretName {
+				expected = secret.Data["ca.crt"]
+			}
+			secret.Labels, secret.OwnerReferences = map[string]string{"external-issuer": "true"}, nil
+			Expect(r.Create(ctx, secret)).To(Succeed())
+		}
+		_, err = r.Reconcile(ctx, request)
+		Expect(err).NotTo(HaveOccurred())
+
+		// kubernaut#722: a retained cluster whose configurations were written
+		// by the pre-#701 operator (or the pre-#2764 harness) carry bundles
+		// equal to the verified Secret ca.crt but no ownership annotations.
+		// Wiping only the annotations simulates that state; the bytes stay.
+		mutating := &admissionv1.MutatingWebhookConfiguration{}
+		Expect(r.Get(ctx, client.ObjectKey{Name: kn.Namespace + "-authwebhook-mutating"}, mutating)).To(Succeed())
+		mutating.Annotations = nil
+		Expect(r.Update(ctx, mutating)).To(Succeed())
+		validating := &admissionv1.ValidatingWebhookConfiguration{}
+		Expect(r.Get(ctx, client.ObjectKey{Name: kn.Namespace + "-authwebhook-validating"}, validating)).To(Succeed())
+		validating.Annotations = nil
+		Expect(r.Update(ctx, validating)).To(Succeed())
+		_, err = r.Reconcile(ctx, request)
+		Expect(err).NotTo(HaveOccurred())
+
+		stampedMutating := &admissionv1.MutatingWebhookConfiguration{}
+		Expect(r.Get(ctx, client.ObjectKey{Name: kn.Namespace + "-authwebhook-mutating"}, stampedMutating)).To(Succeed())
+		Expect(stampedMutating.Annotations).To(HaveKeyWithValue(resources.AnnotationAuthWebhookCABundleRevision,
+			resources.CABundleRevision(expected)))
+		for index := range stampedMutating.Webhooks {
+			Expect(stampedMutating.Webhooks[index].ClientConfig.CABundle).To(Equal(expected), "the stamp must not rewrite bundle bytes")
+		}
+		stampedValidating := &admissionv1.ValidatingWebhookConfiguration{}
+		Expect(r.Get(ctx, client.ObjectKey{Name: kn.Namespace + "-authwebhook-validating"}, stampedValidating)).To(Succeed())
+		Expect(stampedValidating.Annotations).To(HaveKeyWithValue(resources.AnnotationAuthWebhookCABundleRevision,
+			resources.CABundleRevision(expected)))
 	})
 })
