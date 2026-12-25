@@ -372,6 +372,15 @@
           }
         }
       ]
+    },
+    {
+      "name": "offline_access",
+      "description": "OpenID Connect built-in scope: offline_access. Explicit here since hand-authored realm imports don't auto-seed Keycloak's standard scopes (see keycloak-realm-demo.json file comment). Authorizes refresh-token minting so the console oauth2-proxy session refresh (#723) outlives the 60-minute access token. No protocol mappers: Keycloak's built-in offline_access carries none; offline token issuance is core Keycloak behavior keyed on this scope.",
+      "protocol": "openid-connect",
+      "attributes": {
+        "include.in.token.scope": "false",
+        "display.on.consent.screen": "false"
+      }
     }
   ],
   "groups": [
