@@ -927,6 +927,45 @@ var _ = Describe("AuthWebhook webhook caBundle bootstrap convergence", Label("un
 			"an empty webhook list has no entries to attribute")
 	})
 
+	It("UT-TLS-2759-025 BR-TLS-2759: refuses the stamp when only the validating configuration is foreign-owned", func() {
+		kn := certManagerLifecycleCR("Issuer")
+		secrets := authWebhookBootstrapSecrets(kn)
+		expected := authWebhookBootstrapSecret(secrets).Data["ca.crt"]
+		r := businessUnitReconciler(kn, interceptor.Funcs{})
+		for _, secret := range secrets {
+			Expect(r.Create(ctx, secret)).To(Succeed())
+		}
+		// Mirror of UT-TLS-2759-021: the mutating configuration is authorized
+		// and the validating one is foreign-owned. The gate must refuse the
+		// pair before either configuration is stamped.
+		authorizedMutating := resources.MutatingWebhookConfigurationWithCertManagerInjection(kn)
+		authorizedMutating.Annotations = nil
+		for index := range authorizedMutating.Webhooks {
+			authorizedMutating.Webhooks[index].ClientConfig.CABundle = append([]byte(nil), expected...)
+		}
+		Expect(r.Create(ctx, authorizedMutating)).To(Succeed())
+		foreignValidating := resources.ValidatingWebhookConfigurationWithCertManagerInjection(kn)
+		foreignValidating.Labels = map[string]string{"foreign-owner": "true"}
+		foreignValidating.Annotations = nil
+		for index := range foreignValidating.Webhooks {
+			foreignValidating.Webhooks[index].ClientConfig.CABundle = append([]byte(nil), expected...)
+		}
+		Expect(r.Create(ctx, foreignValidating)).To(Succeed())
+
+		material, err := resources.ResolveTLSMaterial(kn)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(r.bootstrapWebhookCABundles(ctx, kn, material)).To(MatchError(ContainSubstring("ownership check")))
+
+		liveMutating := &admissionv1.MutatingWebhookConfiguration{}
+		Expect(r.Get(ctx, client.ObjectKey{Name: kn.Namespace + "-authwebhook-mutating"}, liveMutating)).To(Succeed())
+		Expect(liveMutating.Annotations).NotTo(HaveKey(resources.AnnotationAuthWebhookCABundleRevision),
+			"no configuration may be stamped when its pair is unauthorized")
+		liveForeign := &admissionv1.ValidatingWebhookConfiguration{}
+		Expect(r.Get(ctx, client.ObjectKey{Name: kn.Namespace + "-authwebhook-validating"}, liveForeign)).To(Succeed())
+		Expect(liveForeign.Annotations).NotTo(HaveKey(resources.AnnotationAuthWebhookCABundleRevision),
+			"an unauthorized object must not be stamped")
+	})
+
 	It("UT-TLS-2759-022 BR-TLS-2759: converges the unattributed half when a stamp write fails mid-pair", func() {
 		kn := certManagerLifecycleCR("Issuer")
 		secrets := authWebhookBootstrapSecrets(kn)

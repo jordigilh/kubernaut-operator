@@ -99,3 +99,20 @@ REFACTOR: behavior-identical cleanup under green tests; run `go build ./...`, li
 Low. Reachability per the issue is an unsupported retained-cluster path; the change only adds
 attribution metadata on a state that today results in a no-op. Regression risk is confined to
 the early-return branch, which currently always returns nil.
+
+## Accepted residuals (CodeRabbit architecture review, 2026-12-25)
+
+1. **Dual rotation authority in cert-manager provisioning mode.** The stamp claims
+   cainjector-injected entries that byte-equal the verified bundle. A skip-inject-ca-from
+   discriminator was rejected: cainjector injects from the same `authwebhook-tls` Secret, so the
+   bundles agree by construction, and refusing to stamp them would re-break the harness gate in
+   the primary cert-manager E2E mode — the exact state #722 exists to fix. A persistent
+   cainjector/operator write war would require cainjector to inject material differing from the
+   Secret's own ca.crt, in which case the exact-match predicate declines the entries and no war
+   starts.
+2. **Split rotation owners across a CA rotation mid-stamp-retry.** If the mutating stamp
+   commits, the validating stamp fails, and the Secret's ca.crt rotates before retry, the
+   validating side keeps stale trust that the operator cannot adopt without violating the
+   never-claim-foreign contract. At the merge base BOTH sides would be stale; the residual is
+   the asymmetry, strictly narrower than base. Repair is administrative (rewrite or empty the
+   stranded side's bundle), same as any foreign-written entry after rotation pre-#722.
