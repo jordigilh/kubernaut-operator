@@ -4156,10 +4156,11 @@ func (r *KubernautReconciler) stampMatchingAuthWebhookCABundles(
 ) error {
 	// Defense in depth: the stamp writes attribution the harness gate trusts,
 	// so it re-authorizes like the bootstrap's own writes do, before writing
-	// anything. On the refresh path this re-checks what the bootstrap's gate
-	// at the top of the pass already verified; it is a pure re-check with no
-	// status-patch side effect, kept because this method is also the fast
-	// path's only gate.
+	// anything. On the refresh path this re-checks what the gate at the top
+	// of the pass already verified: with no concurrent writer the outcome is
+	// the same and nothing is patched; a conflict introduced mid-reconcile
+	// patches status exactly as the first gate would. This method is also
+	// the retained-state fast path's only gate.
 	for _, object := range []client.Object{mutating, validating} {
 		if err := r.checkResourceOwnership(ctx, kn, object, false); err != nil {
 			return err
