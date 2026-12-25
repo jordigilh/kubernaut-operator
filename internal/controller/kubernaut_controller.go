@@ -4079,18 +4079,7 @@ func (r *KubernautReconciler) bootstrapWebhookCABundles(
 	validatingManaged := validating.Annotations[resources.AnnotationAuthWebhookCABundleEntries]
 	if webhookCABundleReadyMutating(mutating.Webhooks) == nil && webhookCABundleReadyValidating(validating.Webhooks) == nil &&
 		mutatingManaged == "" && validatingManaged == "" {
-		// Both configurations sit in the kubernaut#722 retained state: fully
-		// populated by a foreign writer, unattributed. Attribution is best
-		// effort here: an unavailable verified bundle leaves the state as it
-		// was, because the readiness validation fails closed on unusable
-		// secrets elsewhere in the reconcile.
-		bundle, _, err := r.authWebhookBootstrapBundle(ctx, kn, material)
-		if err != nil {
-			logf.FromContext(ctx).Info("skipping AuthWebhook caBundle ownership stamp: no verified bundle",
-				"error", err.Error(), "generation", kn.Generation, "resourceVersion", kn.ResourceVersion)
-			return nil
-		}
-		return r.stampMatchingAuthWebhookCABundles(ctx, kn, mutating, validating, bundle)
+		return r.stampRetainedAuthWebhookCABundles(ctx, kn, material, mutating, validating)
 	}
 	// Defense in depth: the ensure path already ran the ownership gate, but the
 	// bootstrap writes trust material, so it re-authorizes on its own.
@@ -4130,6 +4119,27 @@ func (r *KubernautReconciler) bootstrapWebhookCABundles(
 	return r.stampMatchingAuthWebhookCABundles(ctx, kn, mutating, validating, bundle)
 }
 
+// stampRetainedAuthWebhookCABundles handles the kubernaut#722 retained
+// state: both configurations fully populated by a foreign writer and
+// unattributed. Attribution is best effort here — an unavailable verified
+// bundle leaves the state as it was, because the readiness validation fails
+// closed on unusable secrets elsewhere in the reconcile.
+func (r *KubernautReconciler) stampRetainedAuthWebhookCABundles(
+	ctx context.Context,
+	kn *kubernautv1alpha2.Kubernaut,
+	material resources.TLSMaterial,
+	mutating *admissionregistrationv1.MutatingWebhookConfiguration,
+	validating *admissionregistrationv1.ValidatingWebhookConfiguration,
+) error {
+	bundle, _, err := r.authWebhookBootstrapBundle(ctx, kn, material)
+	if err != nil {
+		logf.FromContext(ctx).Info("skipping AuthWebhook caBundle ownership stamp: no verified bundle",
+			"error", err.Error(), "generation", kn.Generation, "resourceVersion", kn.ResourceVersion)
+		return nil
+	}
+	return r.stampMatchingAuthWebhookCABundles(ctx, kn, mutating, validating, bundle)
+}
+
 // stampMatchingAuthWebhookCABundles attributes each ready-but-unattributed
 // AuthWebhook configuration to the operator when every entry byte-equals the
 // verified Secret ca.crt (kubernaut-operator#722): it stamps the ownership
@@ -4146,7 +4156,10 @@ func (r *KubernautReconciler) stampMatchingAuthWebhookCABundles(
 ) error {
 	// Defense in depth: the stamp writes attribution the harness gate trusts,
 	// so it re-authorizes like the bootstrap's own writes do, before writing
-	// anything.
+	// anything. On the refresh path this re-checks what the bootstrap's gate
+	// at the top of the pass already verified; it is a pure re-check with no
+	// status-patch side effect, kept because this method is also the fast
+	// path's only gate.
 	for _, object := range []client.Object{mutating, validating} {
 		if err := r.checkResourceOwnership(ctx, kn, object, false); err != nil {
 			return err
