@@ -79,6 +79,58 @@ func ValidateQualificationRealmScopeReferences() error {
 	return nil
 }
 
+// ValidateQualificationRealmScopeDescriptions enforces Keycloak's H2 255-char
+// DESCRIPTION column limit on every clientScope description (#723 follow-up).
+// Keycloak's --import-realm batches ALL clientScope upserts together, so one
+// oversized description aborts the whole realm import and the Keycloak pod
+// never becomes ready. Receipt: kubernaut#2945's first CI run — the 443-char
+// offline_access description here (mirrored upstream at 478 chars) failed all
+// Keycloak-deploying E2E lanes at deployment rollout while unrelated lanes
+// and the adjacent PR stayed green.
+func ValidateQualificationRealmScopeDescriptions() error {
+	return ValidateRealmScopeDescriptionLimits(qualificationKeycloakRealm)
+}
+
+// ValidateRealmScopeDescriptionLimits checks an arbitrary realm document so
+// tests can probe the boundary (255 passes, 256 fails) instead of only the
+// positive arm against the already-fixed fixture.
+func ValidateRealmScopeDescriptionLimits(realmJSON string) error {
+	var realm struct {
+		ClientScopes []struct {
+			Name        string `json:"name"`
+			Description string `json:"description"`
+		} `json:"clientScopes"`
+	}
+	if err := json.Unmarshal([]byte(realmJSON), &realm); err != nil {
+		return fmt.Errorf("parsing realm document: %w", err)
+	}
+	for _, scope := range realm.ClientScopes {
+		// H2's VARCHAR(255) limit is enforced by Java's String.length(),
+		// i.e. UTF-16 code units: BMP characters count 1, astral-plane
+		// characters count 2. One oversized description aborts the whole
+		// realm import batch.
+		if units := utf16Length(scope.Description); units > 255 {
+			return fmt.Errorf("client scope %q description is %d chars, over the 255-char limit",
+				scope.Name, units)
+		}
+	}
+	return nil
+}
+
+// utf16Length returns the length of s in UTF-16 code units, matching Java's
+// String.length() and therefore H2's VARCHAR length semantics.
+func utf16Length(s string) int {
+	units := 0
+	for _, r := range s {
+		if r > 0xFFFF {
+			units += 2
+		} else {
+			units++
+		}
+	}
+	return units
+}
+
 const (
 	qualificationKeycloakRealmName = "kubernaut-demo"
 	qualificationKeycloakTLSSecret = "keycloak-tls" //nolint:gosec // Kubernetes object name, not secret material

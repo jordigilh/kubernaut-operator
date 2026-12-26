@@ -17,6 +17,9 @@ limitations under the License.
 package contract
 
 import (
+	"strconv"
+	"strings"
+
 	. "github.com/onsi/ginkgo/v2" //nolint:revive,staticcheck
 	. "github.com/onsi/gomega"    //nolint:revive,staticcheck
 
@@ -30,5 +33,43 @@ var _ = Describe("Keycloak realm fixture", func() {
 	// the login request dies with invalid_scope.
 	It("defines every client scope its clients reference", func() {
 		Expect(kind.ValidateQualificationRealmScopeReferences()).To(Succeed())
+	})
+
+	// #723 follow-up: Keycloak's import batches ALL clientScope upserts
+	// together, so one description over H2's 255-char DESCRIPTION limit
+	// aborts the whole realm import and the Keycloak pod never becomes
+	// ready (receipt: kubernaut#2945's first CI run failed every
+	// Keycloak-deploying lane at rollout with a 443/478-char description).
+	It("keeps every clientScope description under the H2 255-char limit", func() {
+		Expect(kind.ValidateQualificationRealmScopeDescriptions()).To(Succeed())
+	})
+
+	// Boundary probes for the same limit: 255 chars passes, 256 fails, and
+	// the failure names the offending scope. H2's VARCHAR limit counts
+	// characters, not UTF-8 bytes, so the non-ASCII probes pin the
+	// counting semantics (256 'é' are 512 bytes).
+	It("rejects clientScope descriptions over the H2 255-char limit", func() {
+		mk := func(description string) string {
+			realm := `{"clientScopes":[{"name":"probe","description":` + strconv.Quote(description) + `}]}`
+			return realm
+		}
+
+		Expect(kind.ValidateRealmScopeDescriptionLimits(mk(strings.Repeat("x", 255)))).To(Succeed())
+
+		err := kind.ValidateRealmScopeDescriptionLimits(mk(strings.Repeat("x", 256)))
+		Expect(err).To(MatchError(ContainSubstring(`client scope "probe" description is 256 chars`)))
+
+		Expect(kind.ValidateRealmScopeDescriptionLimits(mk(strings.Repeat("é", 255)))).To(Succeed())
+
+		err = kind.ValidateRealmScopeDescriptionLimits(mk(strings.Repeat("é", 256)))
+		Expect(err).To(MatchError(ContainSubstring(`client scope "probe" description is 256 chars`)))
+
+		// Astral-plane characters count 2 UTF-16 code units each (Java
+		// String.length, H2's VARCHAR semantics): 128 = 256 units fails,
+		// 127 = 254 units passes.
+		Expect(kind.ValidateRealmScopeDescriptionLimits(mk(strings.Repeat("\U0001F600", 127)))).To(Succeed())
+
+		err = kind.ValidateRealmScopeDescriptionLimits(mk(strings.Repeat("\U0001F600", 128)))
+		Expect(err).To(MatchError(ContainSubstring(`client scope "probe" description is 256 chars`)))
 	})
 })
