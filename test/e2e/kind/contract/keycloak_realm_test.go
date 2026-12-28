@@ -72,4 +72,31 @@ var _ = Describe("Keycloak realm fixture", func() {
 		err = kind.ValidateRealmScopeDescriptionLimits(mk(strings.Repeat("\U0001F600", 128)))
 		Expect(err).To(MatchError(ContainSubstring(`client scope "probe" description is 256 chars`)))
 	})
+
+	// Keycloak realm-import creates users with NO default roles, so the
+	// client scope grant alone is insufficient: a role-less sre-user gets
+	// HTTP 400 not_allowed at the token endpoint and console login breaks.
+	It("grants the offline_access realm role to every realm user", func() {
+		Expect(kind.ValidateQualificationRealmUserOfflineRole()).To(Succeed())
+	})
+
+	// Failure-arm probe for the same invariant: a role-less user fails,
+	// naming the user; an empty user list fails; the granted shape passes.
+	It("rejects realm documents whose users lack the offline_access role", func() {
+		mk := func(users string) string {
+			return `{"users":[` + users + `]}`
+		}
+
+		granted := mk(`{"username":"sre-user","realmRoles":["offline_access"]}`)
+		Expect(kind.ValidateRealmUserOfflineRole(granted)).To(Succeed())
+
+		err := kind.ValidateRealmUserOfflineRole(mk(`{"username":"sre-user","realmRoles":[]}`))
+		Expect(err).To(MatchError(ContainSubstring(`user "sre-user" lacks the offline_access realm role`)))
+
+		err = kind.ValidateRealmUserOfflineRole(mk(`{"username":"sre-user"}`))
+		Expect(err).To(MatchError(ContainSubstring(`user "sre-user" lacks the offline_access realm role`)))
+
+		err = kind.ValidateRealmUserOfflineRole(mk(``))
+		Expect(err).To(MatchError(ContainSubstring("realm document declares no users")))
+	})
 })

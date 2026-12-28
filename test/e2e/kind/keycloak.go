@@ -117,6 +117,44 @@ func ValidateRealmScopeDescriptionLimits(realmJSON string) error {
 	return nil
 }
 
+// ValidateQualificationRealmUserOfflineRole checks that every user in the
+// embedded realm holds the offline_access realm role. Keycloak realm-import
+// creates users with NO default roles, so the client scope grant alone is
+// insufficient: a role-less user's token request with scope=offline_access
+// is rejected with HTTP 400 not_allowed, breaking console login at the
+// token endpoint.
+func ValidateQualificationRealmUserOfflineRole() error {
+	return ValidateRealmUserOfflineRole(qualificationKeycloakRealm)
+}
+
+// ValidateRealmUserOfflineRole checks an arbitrary realm document so tests
+// can probe the failure arm (a role-less user fails, naming the user)
+// instead of only the positive arm against the already-fixed fixture.
+func ValidateRealmUserOfflineRole(realmJSON string) error {
+	var realm struct {
+		Users []struct {
+			Username   string   `json:"username"`
+			RealmRoles []string `json:"realmRoles"`
+		} `json:"users"`
+	}
+	if err := json.Unmarshal([]byte(realmJSON), &realm); err != nil {
+		return fmt.Errorf("parsing realm document: %w", err)
+	}
+	if len(realm.Users) == 0 {
+		return fmt.Errorf("realm document declares no users")
+	}
+	for _, user := range realm.Users {
+		roles := make(map[string]struct{}, len(user.RealmRoles))
+		for _, role := range user.RealmRoles {
+			roles[role] = struct{}{}
+		}
+		if _, ok := roles["offline_access"]; !ok {
+			return fmt.Errorf("user %q lacks the offline_access realm role", user.Username)
+		}
+	}
+	return nil
+}
+
 // utf16Length returns the length of s in UTF-16 code units, matching Java's
 // String.length() and therefore H2's VARCHAR length semantics.
 func utf16Length(s string) int {

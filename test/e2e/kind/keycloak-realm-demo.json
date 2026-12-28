@@ -397,6 +397,9 @@
       "emailVerified": true,
       "firstName": "SRE",
       "lastName": "Tester",
+      "realmRoles": [
+        "offline_access"
+      ],
       "credentials": [
         {
           "type": "password",
